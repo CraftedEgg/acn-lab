@@ -8,3 +8,5 @@ data/
 runs/
 .venv/
 *.log
+.deps/
+.wheels/

@@ -12,7 +12,18 @@
 |---|---|
 | `ARCH_SPEC.md` | ACN-0 架构定义（数据结构、方程、转化协议、验收、预算） |
 | `inspect_gguf.py` | 无依赖读取 GGUF 头与张量形状 |
-| `stage0_*.py` | 阶段 0：FFN→卡片检索诊断（进行中） |
+| `gguf_qwen.py` | Qwen2 GGUF 权重访问（按需反量化到 fp32，逐行取 embedding） |
+| `stage0_ffn_diag.py` | 阶段 0：FFN→卡片检索诊断（cos 阈值稀疏化 vs 真实 FFN 输出） |
+
+## 运行阶段 0
+
+```bash
+# 依赖：.deps 内有 gguf wheel 解包；tokenizer 放在 models/tokenizer_qwen2.5-1.5b/
+$env:PYTHONPATH = ".\\.deps"
+py -3.12 stage0_ffn_diag.py --seqs 8 --seq-len 64 --skip-tokens 0 --out runs/stage0_ffn_diag_512tok.json
+```
+
+诊断逻辑：每层取 FFN 输入 `x`（ffn_norm 之后），`score_j = cos(x, up_j)`，按全局分位阈值保留活跃比例 `f` 的神经元（`f=1.0` 自检 rel=0），量 `y_card` 与真实 FFN 输出的每 token 相对误差与 cosine。
 
 ## 环境（实测本机）
 
