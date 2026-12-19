@@ -22,6 +22,7 @@
 | `stage1b_next_token.py` | 阶段 1b：词卡片上下文 next-token 预测 + gap vs 教师 |
 | `stage1c_card_ngram.py` | 阶段 1c：卡片序列记忆（n-gram 回退）next-token + gap |
 | `RESULTS_stage1_next.md` | 阶段 1b/1c 结果与阶段判断 |
+| `demo_output.py` · `DEMO_output.md` | 逐 token 演示：卡片系统实际输出的词 / gap / 三档动作 |
 
 ## 运行阶段 0
 
