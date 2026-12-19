@@ -17,6 +17,8 @@
 | `stage0b_oracle.py` | 阶段 0b：oracle 上界（按真实贡献选 top-f，测稀疏性天花板） |
 | `stage0c_clip_metric.py` | 阶段 0c：CLIP 式可学习低秩余弦度量（STE top-k） |
 | `RESULTS_stage0.md` | 阶段 0 三组实验的完整数字与结论 |
+| `stage1a_word_cards.py` | 阶段 1a：真实词表下词卡片几何四项检验 |
+| `RESULTS_stage1a.md` | 阶段 1a 结果（装配体可分 / 补全 / 语序 / gap 沉默） |
 
 ## 运行阶段 0
 
