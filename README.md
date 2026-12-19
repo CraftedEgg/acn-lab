@@ -14,6 +14,9 @@
 | `inspect_gguf.py` | 无依赖读取 GGUF 头与张量形状 |
 | `gguf_qwen.py` | Qwen2 GGUF 权重访问（按需反量化到 fp32，逐行取 embedding） |
 | `stage0_ffn_diag.py` | 阶段 0：FFN→卡片检索诊断（cos 阈值稀疏化 vs 真实 FFN 输出） |
+| `stage0b_oracle.py` | 阶段 0b：oracle 上界（按真实贡献选 top-f，测稀疏性天花板） |
+| `stage0c_clip_metric.py` | 阶段 0c：CLIP 式可学习低秩余弦度量（STE top-k） |
+| `RESULTS_stage0.md` | 阶段 0 三组实验的完整数字与结论 |
 
 ## 运行阶段 0
 
