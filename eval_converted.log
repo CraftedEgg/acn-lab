@@ -1,0 +1,9 @@
+[eval] T=784 positions=767 vocab=151936
+[full] attn_f=1.0 sparsity=1.0 -> acc@1=39.2% top5=63.2% NLL=3.209 PPL=24.76 (7.0s)
+[attn25] attn_f=0.25 sparsity=1.0 -> acc@1=38.7% top5=62.6% NLL=3.255 PPL=25.92 (7.5s)
+[attn13] attn_f=0.13 sparsity=1.0 -> acc@1=39.2% top5=62.2% NLL=3.296 PPL=27.01 (7.4s)
+[ffn_doc50] attn_f=1.0 sparsity=0.5 -> acc@1=30.0% top5=51.2% NLL=4.381 PPL=79.93 (9.2s)
+[ffn_chat50] attn_f=1.0 sparsity=0.5 -> acc@1=23.6% top5=44.1% NLL=5.050 PPL=156.07 (9.2s)
+[both_attn25_ffnchat50] attn_f=0.25 sparsity=0.5 -> acc@1=19.2% top5=41.1% NLL=5.519 PPL=249.44 (9.7s)
+[both_attn13_ffnchat50] attn_f=0.13 sparsity=0.5 -> acc@1=19.2% top5=38.7% NLL=5.801 PPL=330.62 (9.6s)
+[saved] runs\eval_converted.json

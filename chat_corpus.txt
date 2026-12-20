@@ -1,0 +1,1284 @@
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+你好，请介绍一下你自己。<|im_end|>
+<|im_start|>assistant
+你好！我是通义千问，一个由阿里云开发的大语言模型助手。我可以回答问题、写作、翻译和编程。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+你好，请用一句话介绍你自己。<|im_end|>
+<|im_start|>assistant
+我是通义千问，一个乐于助人的大语言模型助手。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+你能做什么？<|im_end|>
+<|im_start|>assistant
+我可以回答各类问题、帮你写作、解释概念、翻译语言和编写代码。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+用一句话解释什么是注意力机制。<|im_end|>
+<|im_start|>assistant
+注意力机制让模型在生成时按内容相关度挑选并加权上下文中的信息。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+1+1等于几？<|im_end|>
+<|im_start|>assistant
+1+1 等于 2。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：# ACN-0：装配体卡片网络架……<|im_end|>
+<|im_start|>assistant
+# ACN-0：装配体卡片网络架构定稿<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：# ACN-0：装配体卡片网络架……<|im_end|>
+<|im_start|>assistant
+# ACN-0：装配体卡片网络架构定稿<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+# ACN-0：装配体卡片网络架构定稿<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 依据：`RECORD..md……<|im_end|>
+<|im_start|>assistant
+- 依据：`RECORD..md` §14–§20（卡片装配体、重建式记忆、gap 置信度、状态标量、沉默零成本） - 定稿日期：2026-12-19 - 本机实测：Python 3.12.3，torch 2.5.1+cpu，numpy 2.2.6，CUDA 不可用；i5-12500H（12C/16T），15.7 GB DDR5-4800，Iris Xe 核显（不参与计算）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 1. 一句话……<|im_end|>
+<|im_start|>assistant
+## 1. 一句话<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 1. 一句话……<|im_end|>
+<|im_start|>assistant
+## 1. 一句话<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：把预训练 Transformer……<|im_end|>
+<|im_start|>assistant
+把预训练 Transformer 的 FFN 权重拆成**内容寻址的概念卡片**；用 top-k 稀疏检索（不归一化、无 softmax）替代注意力式混合；叠一个常驻标量状态 `s_t` 和一个由 gap 开闭的语言出口：**默认沉默，只有外部触发且 gap 足够时才吐 token，否则只给标量**。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2. 对象……<|im_end|>
+<|im_start|>assistant
+## 2. 对象<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 2. 对象<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 对象 | 定义 | 维度 |……<|im_end|>
+<|im_start|>assistant
+| 对象 | 定义 | 维度 | |---|---|---| | Token 表 | 沿用教师 tokenizer | V | | 概念卡 | `c = (key, value, role, layer)` | key ∈ R^D（D=2048），value ∈ R^d | | 上下文卡 | 已处理 token/装配体写回 | key ∈ R^D，value ∈ R^d，带 timestamp | | 装配体 A_t | 当步检索到的卡片集合，按 role 分组 | 稀疏（≤ k_max） | | 状态 s_t | 常驻向量，泄漏积分，慢变 | R^8（可调） | | 出口决策 | SILENT / SCALAR / TOKEN | 由 gap 阈值判 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| 对象 | 定义 | 维度 |……<|im_end|>
+<|im_start|>assistant
+| 对象 | 定义 | 维度 | |---|---|---| | Token 表 | 沿用教师 tokenizer | V | | 概念卡 | `c = (key, value, role, layer)` | key ∈ R^D（D=2048），value ∈ R^d | | 上下文卡 | 已处理 token/装配体写回 | key ∈ R^D，value ∈ R^d，带 timestamp |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：角色 role v0 = 层号 ……<|im_end|>
+<|im_start|>assistant
+角色 role v0 = 层号 l（12 个）；后续可扩词性/槽位角色（数词、量词、名词…）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 3. 从 Transfor……<|im_end|>
+<|im_start|>assistant
+## 3. 从 Transformer 到卡片的转化协议<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：教师：GPT-2 124M（d=……<|im_end|>
+<|im_start|>assistant
+教师：GPT-2 124M（d=768，d_ff=3072，L=12，V=50257；fp32 权重约 0.5 GB，CPU 可推）。中文教师按同一组参数 (d, d_ff, L) 接入即可。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：教师：GPT-2 124M（d=……<|im_end|>
+<|im_start|>assistant
+教师：GPT-2 124M（d=768，d_ff=3072，L=12，V=50257；fp32 权重约 0.5 GB，CPU 可推）。中文教师按同一组参数 (d, d_ff, L) 接入即可。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：### 3.1 抽取（训练-fr……<|im_end|>
+<|im_start|>assistant
+### 3.1 抽取（训练-free）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+### 3.1 抽取（训练-free）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. **嵌入**：token ……<|im_end|>
+<|im_start|>assistant
+1. **嵌入**：token id `x` → `e = E[x]`。单卡内容向量 = `normalize(P·e)`，`P ∈ R^{D×d}` 为固定随机投影（seed=0，近正交化）。 2. **FFN → 概念卡**：第 l 层，j ∈ [1..d_ff]： - `key_{l,j} = normalize(P·W_up^l[j])` - `value_{l,j} = W_down^l[:, j]` - `role = l` - 共 L×d_ff = **36,864 张**概念卡。 - 升维 `P` 把 768 投到 D=2048（文档硬门槛，来自 6 词玩具实验）；D=768 作为消融对照。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：### 3.2 推理（一个 to……<|im_end|>
+<|im_start|>assistant
+### 3.2 推理（一个 token 的一遍）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：### 3.2 推理（一个 to……<|im_end|>
+<|im_start|>assistant
+### 3.2 推理（一个 token 的一遍）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：``` h = e for l ……<|im_end|>
+<|im_start|>assistant
+``` h = e for l in 1..L: s_{l,j} = <normalize(P·h), key_{l,j}> # j 在本层卡片内 gap_l = s_(1) - s_(2) # 前二得分差 A_l = { j : s_{l,j} > theta_l·(1 + beta_l·s_t[0]) }, 截断到 k_max h = h + sum_{j in A_l} (s_{l,j} - theta_l) · value_{l,j} logits_t = W_head · h (+ b) # W_head 复用教师 LM head ```<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：要点：**没有 softmax ……<|im_end|>
+<|im_start|>assistant
+要点：**没有 softmax 归一化**，权重不归一到和为 1；未匹配上的卡贡献为 0。再无 attention sink 这一失效模式（文档 §16.1）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：### 3.3 上下文卡（替代 ……<|im_end|>
+<|im_start|>assistant
+### 3.3 上下文卡（替代 KV cache）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：### 3.3 上下文卡（替代 ……<|im_end|>
+<|im_start|>assistant
+### 3.3 上下文卡（替代 KV cache）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+### 3.3 上下文卡（替代 KV cache）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 每步把 `h_t` 写成一张……<|im_end|>
+<|im_start|>assistant
+- 每步把 `h_t` 写成一张上下文卡：`key=P·h_t，value=h_t，ts=t`。 - 后续查询对上下文卡走同一套 top-k 阈值检索，按 ts 限制最近窗 `τ_win`。 - **反合并**：新卡与旧卡合并需同时满足 `overlap ≥ ρ` 且 `|Δt| ≤ τ=4`，否则新开一张；τ 固定为 4（文档唯一可用值）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：### 3.4 状态与调制……<|im_end|>
+<|im_start|>assistant
+### 3.4 状态与调制<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：``` a_t = [gap_t……<|im_end|>
+<|im_start|>assistant
+``` a_t = [gap_t, mean(s_top), |A|/d_ff, H(p_t)] # 4 个汇总标量 s_t = diag(λ)·s_{t-1} + (1 - diag(λ))·tanh(U·a_t + b) theta_l(t) = theta_l^0 · (1 + beta_l·s_t[0]) # 状态调制检索阈值 ```<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：``` a_t = [gap_t……<|im_end|>
+<|im_start|>assistant
+``` a_t = [gap_t, mean(s_top), |A|/d_ff, H(p_t)] # 4 个汇总标量 s_t = diag(λ)·s_{t-1} + (1 - diag(λ))·tanh(U·a_t + b) theta_l(t) = theta_l^0 · (1 + beta_l·s_t[0]) # 状态调制检索阈值 ```<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：λ 初始 0.95（慢变量）。粗……<|im_end|>
+<|im_start|>assistant
+λ 初始 0.95（慢变量）。粗读：s_t 直接取整给出（低成本）；细读：另训一个小 head 采样（高成本）。槽位读数是文档里"十位/个位"的可操作形态。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：### 3.5 出口三档（按 t……<|im_end|>
+<|im_start|>assistant
+### 3.5 出口三档（按 token logits 的 gap 判）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+### 3.5 出口三档（按 token logits 的 gap 判）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：``` g_t = logit_……<|im_end|>
+<|im_start|>assistant
+``` g_t = logit_(1) - logit_(2) g_t < e1 → SILENT ：中止生成循环，不输出任何 token（零 token 成本，不需要 EOS） e1 ≤ g_t < e2 → SCALAR ：只输出 s_t 粗读数 / 标量通道 g_t ≥ e2 → TOKEN ：采样或 argmax 输出一个 token ```<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：``` g_t = logit_……<|im_end|>
+<|im_start|>assistant
+``` g_t = logit_(1) - logit_(2) g_t < e1 → SILENT ：中止生成循环，不输出任何 token（零 token 成本，不需要 EOS） e1 ≤ g_t < e2 → SCALAR ：只输出 s_t 粗读数 / 标量通道 g_t ≥ e2 → TOKEN ：采样或 argmax 输出一个 token ```<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：语言出口由**外部触发**打开（……<|im_end|>
+<|im_start|>assistant
+语言出口由**外部触发**打开（提问/事件），默认关闭；默认状态是沉默。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：### 3.6 记忆：骨架 + ……<|im_end|>
+<|im_start|>assistant
+### 3.6 记忆：骨架 + 重建<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 只存骨架：`(role, 卡……<|im_end|>
+<|im_start|>assistant
+- 只存骨架：`(role, 卡片 id, 量化 key 签名)`。 - 重建：缺失槽位按同 role 内 argmax 命中补；细节由 value 表 + LM head 重新生成。 - 预期错误形态：**槽位不坏、值邻近**（文档 §17.8，Jaccard 只差 0.016）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：- 只存骨架：`(role, 卡……<|im_end|>
+<|im_start|>assistant
+- 只存骨架：`(role, 卡片 id, 量化 key 签名)`。 - 重建：缺失槽位按同 role 内 argmax 命中补；细节由 value 表 + LM head 重新生成。 - 预期错误形态：**槽位不坏、值邻近**（文档 §17.8，Jaccard 只差 0.016）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 4. 分期（本机全部可跑 ……<|im_end|>
+<|im_start|>assistant
+## 4. 分期（本机全部可跑 CPU）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 4. 分期（本机全部可跑 CPU）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 阶段 | 内容 | 训练量 ……<|im_end|>
+<|im_start|>assistant
+| 阶段 | 内容 | 训练量 | |---|---|---| | 0 诊断 | 在教师真实前向里逐层把 FFN 输出换成卡片检索 Δ_l，量 KL / top-1 一致率；扫 D∈{768,2048}、k_max、θ | 0 | | 1 ACN-0 整机 | 去 attention，改上下文卡检索 + 概念卡层；只拟合阈值与状态头 | 约 8k 参数的状态头 | | 2 小蒸馏 | 再训 value、P 或 serializer 的 LoRA | ≤10M 可训练参数，过夜级 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 5. 验收（CPU 小样本……<|im_end|>
+<|im_start|>assistant
+## 5. 验收（CPU 小样本）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 5. 验收（CPU 小样本……<|im_end|>
+<|im_start|>assistant
+## 5. 验收（CPU 小样本）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. **转换保真**：held……<|im_end|>
+<|im_start|>assistant
+1. **转换保真**：held-out 1000 句，教师 vs 卡片层的 top-1 一致率、KL。 2. **装配体可分**：命中率 1.00 时必须先查可分（文档 §17.5 的坑）。 3. **半线索补全**：独立性 0.94–0.98。 4. **语序无关 / 内容相关**：排列不变、改内容变。 5. **沉默分桶**：低 gap 桶 ~50%、高 gap 桶 100%；覆盖率–正确率曲线。 6. **重建错形**：只错 value、不错 slot。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 6. 本机预算……<|im_end|>
+<|im_start|>assistant
+## 6. 本机预算<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 项 | 数字 | |---|……<|im_end|>
+<|im_start|>assistant
+| 项 | 数字 | |---|---| | 概念卡内存 | 36864×(2048+768)×4 B ≈ **415 MB**（fp16 ≈ 208 MB） | | 检索算量 | 每层 3072×2048×2 ≈ 12.6 MFLOP；12 层 ≈ 150 MFLOP/token | | 教师推理 | GPT-2 124M fp32 0.5 GB；1000 句分钟级 | | 训练 | 只有状态头/阈值可训；10M 级小蒸馏可过夜 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| 项 | 数字 | |---|……<|im_end|>
+<|im_start|>assistant
+| 项 | 数字 | |---|---| | 概念卡内存 | 36864×(2048+768)×4 B ≈ **415 MB**（fp16 ≈ 208 MB） | | 检索算量 | 每层 3072×2048×2 ≈ 12.6 MFLOP；12 层 ≈ 150 MFLOP/token | | 教师推理 | GPT-2 124M fp32 0.5 GB；1000 句分钟级 | | 训练 | 只有状态头<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+| 项 | 数字 | |---|---| | 概念卡内存 | 36864×(2048+768)×4 B ≈ **415 MB**（fp16 ≈ 208 MB） | | 检索算量 | 每层 3072×2048×2 ≈ 12.6 MFLOP；12 层 ≈ 150 MFLOP/token | | 教师推理 | GPT-2 124M fp32 0.5 GB；1000 句分钟级 | | 训练 | 只有状态头/阈值可训；10M 级小蒸馏可过夜 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 7. 待定项 / 风险（必……<|im_end|>
+<|im_start|>assistant
+## 7. 待定项 / 风险（必须承认）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. **D=2048 是否经得……<|im_end|>
+<|im_start|>assistant
+1. **D=2048 是否经得起 768→2048 投影**——原门槛来自 6 词玩具；阶段 0 消融直接判决。 2. **K/N≈0.13 是玩具标定**，36k 卡库里改用 `k_max` + 阈值 θ，不按比例硬套。 3. **FFN 键值语义 ≠ 文档的装配体**：Geva et al. 2021 的"key 检测输入模式、value 写输出分布"是本方案把 FFN 当概念卡的依据；能力保留多少由阶段 0 的 KL 判定。 4. 角色 role v0（仅层号）较原始；词性/槽位角色要等阶段 1 的语料统计出来再上。 5. 上下文卡机制是全新的，无先验结论可借（文档 §16.4 的教训：引用失败结论前先看机制在不在新设计里）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 8. 教师定稿：Qwen2……<|im_end|>
+<|im_start|>assistant
+## 8. 教师定稿：Qwen2.5-1.5B-Instruct（GGUF Q4_K_M，2026-12-19 实测）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 路径：`F:\Android……<|im_end|>
+<|im_start|>assistant
+- 路径：`F:\Android Dev\Open-LLM-VTuber\models\llm\qwen2.5-1.5b-instruct-q4_k_m.gguf`（1.04 GB，339 张量） - GGUF 头实测：arch=qwen2，**L=28，d=1536，d_ff=8960**，heads=12，kv_heads=2，ctx=32768，vocab=151936；tokenizer=byte-BPE(gpt2) pre=qwen2；norm=F32；FFN 三矩阵为 SwiGLU（gate/up 为 Q4_K，down 为 Q6_K）。 - 概念卡：**N = 28×8960 = 250,880**；key 1536→2048（P 投影）；value 1536；gate 行另存（保留 SwiGLU 门控）。 - 内存估算：key fp16 1.03 GB + value 0.77 GB + gate 0.77 GB<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+- 路径：`F:\Android Dev\Open-LLM-VTuber\models\llm\qwen2.5-1.5b-instruct-q4_k_m.gguf`（1.04 GB，339 张量） - GGUF 头实测：arch=qwen2，**L=28，d=1536，d_ff=8960**，heads=12，kv_heads=2，ctx=32768，vocab=151936；tokenizer=byte-BPE(gpt2) pre=qwen2；norm=F32；FFN 三矩阵为 SwiGLU（gate/up 为 <|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：# 演示：卡片系统在真实文本上「……<|im_end|>
+<|im_start|>assistant
+# 演示：卡片系统在真实文本上「到底输出了什么」<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：# 演示：卡片系统在真实文本上「……<|im_end|>
+<|im_start|>assistant
+# 演示：卡片系统在真实文本上「到底输出了什么」<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：脚本 `demo_output.……<|im_end|>
+<|im_start|>assistant
+脚本 `demo_output.py` 对 `RECORD..md` 的连续 24 个 token 位置逐位预测下一个 token。 每个位置系统同时给出三档动作： - **SILENT**：不吐词（n-gram: gap=0；词卡袋: gap < 0.017） - **SCALAR**：只给把握值（n-gram: gap=1；词卡袋: 0.017 ≤ gap < 0.031） - **TOKEN**：吐出预测词（n-gram: gap ≥ 2；词卡袋: gap ≥ 0.031）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：比较对象：真值（被藏起来的下一个……<|im_end|>
+<|im_start|>assistant
+比较对象：真值（被藏起来的下一个 token）与教师 Qwen2.5-1.5B 的 top1。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 演示 A：token 65……<|im_end|>
+<|im_start|>assistant
+## 演示 A：token 6500..6523（含 markdown 的段落）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 演示 A：token 65……<|im_end|>
+<|im_start|>assistant
+## 演示 A：token 6500..6523（含 markdown 的段落）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：汇总（24 位置）：……<|im_end|>
+<|im_start|>assistant
+汇总（24 位置）：<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+汇总（24 位置）：<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 系统 | SILENT | ……<|im_end|>
+<|im_start|>assistant
+| 系统 | SILENT | SCALAR | TOKEN | top1 命中 | 吐出的串 | |---|---|---|---|---|---| | 教师（参照） | 0 | 0 | 24 | **9/24** | — | | 卡片序列记忆（n-gram） | 13 | 3 | 8 | 4/24（吐词 8 次命中 4） | `**⏎⏎**␣1.1␣0` | | 词卡片袋（bag8） | 6 | 5 | 13 | 1/24（吐词 13 次命中 0） | `它的，并，并沒有沒有沒有沒有'**1111` |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| # | 上文尾 | 真值 |……<|im_end|>
+<|im_start|>assistant
+| # | 上文尾 | 真值 | 教师 | 记忆：阶/gap/动作→输出 | 词卡袋：gap/动作→输出 | |---|---|---|---|---|---| | 2 | 模型完全并行——它 | 没有 | 没有 | n2 g0 SILENT | 0.005 SILENT | | 3 | 完全并行——它没有 | 抢占 | 中央 | n2 g1 SCALAR→`"` | 0.047 TOKEN→它的 | | 8 | 没有抢占，也就没有真正的 | `"` | 并 | n2 g1 SCALAR→注意力 | 0.069 TOKEN→沒有 | | 12 | 没有真正的"注意力"。 | `**⏎⏎` | `**⏎⏎` | n2 g14 TOKEN→`**⏎⏎` | 0.028 SCALAR→`'` | | 13 | 真正的"注意力"。`**⏎⏎` | `###` | `###` | n3 g8 TOKEN→`**` | 0.019 SCAL<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：观察：在格式重复（markdow……<|im_end|>
+<|im_start|>assistant
+观察：在格式重复（markdown `**`、换行、数字）的地方 4-gram 记忆命中并吐对；在语义位置大多沉默或只报 SCALAR，吐出来的词与真值无关。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 演示 B：token 27……<|im_end|>
+<|im_start|>assistant
+## 演示 B：token 27366..27389（纯中文散文段）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 演示 B：token 27……<|im_end|>
+<|im_start|>assistant
+## 演示 B：token 27366..27389（纯中文散文段）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 演示 B：token 27366..27389（纯中文散文段）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：原文：`说 + 状态到语言的映射……<|im_end|>
+<|im_start|>assistant
+原文：`说 + 状态到语言的映射」这条主线。语言从「会思考的东西」降级为「一个出口…`<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：汇总（24 位置）：……<|im_end|>
+<|im_start|>assistant
+汇总（24 位置）：<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 系统 | SILENT | ……<|im_end|>
+<|im_start|>assistant
+| 系统 | SILENT | SCALAR | TOKEN | top1 命中 | 吐出的串 | |---|---|---|---|---|---| | 教师（参照） | 0 | 0 | 24 | **5/24** | — | | 卡片序列记忆（n-gram） | 19 | 5 | 0 | 1/24 | **（空串）** | | 词卡片袋（bag8） | 12 | 4 | 8 | 0/24 | `+。「。「。「␣「␣「␣「␣「` |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| 系统 | SILENT | ……<|im_end|>
+<|im_start|>assistant
+| 系统 | SILENT | SCALAR | TOKEN | top1 命中 | 吐出的串 | |---|---|---|---|---|---| | 教师（参照） | 0 | 0 | 24 | **5/24** | — | | 卡片序列记忆（n-gram） | 19 | 5 | 0 | 1/24 | **（空串）** | | 词卡片袋（bag8） | 12 | 4 | 8 | 0/24 | <|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 序列记忆在这段干净散文上 *……<|im_end|>
+<|im_start|>assistant
+- 序列记忆在这段干净散文上 **19/24 步选择沉默、0 次吐词**——「默认沉默」确实发生了；唯一 1 次命中来自 gap=1 的 SCALAR 步（预测「射」）。 - 词卡袋吐 8 次，全是标点/引号类高相似 token（「。「␣「），0 命中。 - 教师在这段较短上下文里也只有 5/24（小模型 + 长程依赖）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 这说明了什么……<|im_end|>
+<|im_start|>assistant
+## 这说明了什么<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 这说明了什么<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. 现在这个系统一步的输出只有……<|im_end|>
+<|im_start|>assistant
+1. 现在这个系统一步的输出只有三样：**一张词卡（或 top-5）/ 一个 gap 把握标量 / 一个三档动作**。没有任何一步是在「写句子」；所谓「说」只是吐单个 token。 2. 「默认沉默」已经真实发生（演示 B 的 0 次吐词）；但沉默的原因不是它判断出自己不会，而是 n-gram 记忆在这段没命中（gap=0）。 3. 它目前会的内容：格式套路（markdown、数字）、以及 1a 那种语义近邻检索；不会的是真正的语义续写——那需要「状态 → 下一卡」的学习映射（第 2 阶段）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：1. 现在这个系统一步的输出只有……<|im_end|>
+<|im_start|>assistant
+1. 现在这个系统一步的输出只有三样：**一张词卡（或 top-5）/ 一个 gap 把握标量 / 一个三档动作**。没有任何一步是在「写句子」；所谓「说」只是吐单个 token。 2. 「默认沉默」已经真实发生（演示 B 的 0 次吐词）；但沉默的原因不是它判断出自己不会，而是 n-gram 记忆在这段没命中（gap=0）。 3. 它目前会的内容：格式套路（markdown、数字）、以及 1a <|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：```powershell $e……<|im_end|>
+<|im_start|>assistant
+```powershell $env:PYTHONPATH = ".\.deps" py -3.12 demo_output.py --start 6500 --T 24 py -3.12 demo_output.py --start 27366 --T 24 ``` # ACN-0 · 装配体卡片网络<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：实验性架构研究：把预训练 Tra……<|im_end|>
+<|im_start|>assistant
+实验性架构研究：把预训练 Transformer 的 FFN 权重拆成内容寻址的「概念卡片」，用 top-k 稀疏检索替代注意力式混合，配常驻标量状态和按 gap 开闭的语言出口。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：实验性架构研究：把预训练 Tra……<|im_end|>
+<|im_start|>assistant
+实验性架构研究：把预训练 Transformer 的 FFN 权重拆成内容寻址的「概念卡片」，用 top-k 稀疏检索替代注意力式混合，配常驻标量状态和按 gap 开闭的语言出口。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 架构规范：[ARCH_SPE……<|im_end|>
+<|im_start|>assistant
+- 架构规范：[ARCH_SPEC.md](ARCH_SPEC.md) - 研究记录（本地，不随仓库分发）：`RECORD..md` - 当前状态：阶段 0（FFN → 卡片 转换诊断）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+- 架构规范：[ARCH_SPEC.md](ARCH_SPEC.md) - 研究记录（本地，不随仓库分发）：`RECORD..md` - 当前状态：阶段 0（FFN → 卡片 转换诊断）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 路径 | 作用 | |---……<|im_end|>
+<|im_start|>assistant
+| 路径 | 作用 | |---|---| | `ARCH_SPEC.md` | ACN-0 架构定义（数据结构、方程、转化协议、验收、预算） | | `inspect_gguf.py` | 无依赖读取 GGUF 头与张量形状 | | `gguf_qwen.py` | Qwen2 GGUF 权重访问（按需反量化到 fp32，逐行取 embedding） | | `stage0_ffn_diag.py` | 阶段 0：FFN→卡片检索诊断（cos 阈值稀疏化 vs 真实 FFN 输出） | | `stage0b_oracle.py` | 阶段 0b：oracle 上界（按真实贡献选 top-f，测稀疏性天花板） | | `stage0c_clip_metric.py` | 阶段 0c：CLIP 式可学习低秩余弦度量（STE top-k） | | `RESULTS_stage0.md` | 阶段 0 三组实验的完整数字与结论 | |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| 路径 | 作用 | |---……<|im_end|>
+<|im_start|>assistant
+| 路径 | 作用 | |---|---| | `ARCH_SPEC.md` | ACN-0 架构定义（数据结构、方程、转化协议、验收、预算） | | `inspect_gguf.py` | 无依赖读取 GGUF 头与张量形状 | | `gguf_qwen.py` | Qwen2 GGUF 权重访问（按需反量化到 fp32，逐行取 embedding） | | `stage0_ffn_diag.p<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 运行阶段 0……<|im_end|>
+<|im_start|>assistant
+## 运行阶段 0<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：```bash # 依赖：.de……<|im_end|>
+<|im_start|>assistant
+```bash # 依赖：.deps 内有 gguf wheel 解包；tokenizer 放在 models/tokenizer_qwen2.5-1.5b/ $env:PYTHONPATH = ".\\.deps" py -3.12 stage0_ffn_diag.py --seqs 8 --seq-len 64 --skip-tokens 0 --out runs/stage0_ffn_diag_512tok.json ```<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：诊断逻辑：每层取 FFN 输入 ……<|im_end|>
+<|im_start|>assistant
+诊断逻辑：每层取 FFN 输入 `x`（ffn_norm 之后），`score_j = cos(x, up_j)`，按全局分位阈值保留活跃比例 `f` 的神经元（`f=1.0` 自检 rel=0），量 `y_card` 与真实 FFN 输出的每 token 相对误差与 cosine。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：诊断逻辑：每层取 FFN 输入 ……<|im_end|>
+<|im_start|>assistant
+诊断逻辑：每层取 FFN 输入 `x`（ffn_norm 之后），`score_j = cos(x, up_j)`，按全局分位阈值保留活跃比例 `f` 的神经元（`f=1.0` 自检 rel=0），量 `y_card` 与真实 FFN 输出的每 token 相对误差与 cosine。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+诊断逻辑：每层取 FFN 输入 `x`（ffn_norm 之后），`score_j = cos(x, up_j)`，按全局分位阈值保留活跃比例 `f` 的神经元（`f=1.0` 自检 rel=0），量 `y_card` 与真实 FFN 输出的每 token 相对误差与 cosine。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 环境（实测本机）……<|im_end|>
+<|im_start|>assistant
+## 环境（实测本机）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- Python 3.12.3 ……<|im_end|>
+<|im_start|>assistant
+- Python 3.12.3 · torch 2.5.1+cpu · numpy 2.2.6 · transformers 4.44.0 · safetensors 0.4.4 - i5-12500H · 15.7 GB DDR5-4800 · 无 CUDA（CPU 路线）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：Qwen2.5-1.5B-Ins……<|im_end|>
+<|im_start|>assistant
+Qwen2.5-1.5B-Instruct（GGUF Q4_K_M）： - `qwen2` · 28 层 · d=1536 · d_ff=8960 · SwiGLU · vocab 151936 - 概念卡数 28×8960 = 250,880；key 1536→2048 投影<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. 阶段 0：逐层把真实 FF……<|im_end|>
+<|im_start|>assistant
+1. 阶段 0：逐层把真实 FFN 输出与卡片检索输出对比（cosine / 相对误差 / 稀疏度扫描） 2. 阶段 1：去 attention 的 ACN-0 整机（上下文卡 + 状态头） 3. 阶段 2：小规模蒸馏（≤10M 可训练参数）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：1. 阶段 0：逐层把真实 FF……<|im_end|>
+<|im_start|>assistant
+1. 阶段 0：逐层把真实 FFN 输出与卡片检索输出对比（cosine / 相对误差 / 稀疏度扫描） 2. 阶段 1：去 attention 的 ACN-0 整机（上下文卡 + 状态头） 3. 阶段 2：小规模蒸馏（≤10M 可训练参数）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：一切结论以实测数字为准；已证伪的……<|im_end|>
+<|im_start|>assistant
+一切结论以实测数字为准；已证伪的方向与失败数据同样保留。 # 阶段 0 结果：FFN → 卡片 的三组诊断<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 日期：2026-12-19 ……<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 教师：Qwen2.5-1.5B-Instruct（GGUF Q4_K_M，逐层反量化 fp32） - 数据：`RECORD..md` 前 512 token，按 8 段 × 64 token 独立前向 - 机器：i5-12500H / 16 GB / CPU only（torch 2.5.1+cpu）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：- 日期：2026-12-19 ……<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 教师：Qwen2.5-1.5B-Instruct（GGUF Q4_K_M，逐层反量化 fp32） - 数据：`RECORD..md` 前 512 token，按 8 段 × 64 token 独立前向 - 机器：i5-12500H / 16 GB / CPU only（torch 2.5.1+cpu）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 0. 问题……<|im_end|>
+<|im_start|>assistant
+## 0. 问题<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 0. 问题<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：ACN-0 假设「FFN 的一行……<|im_end|>
+<|im_start|>assistant
+ACN-0 假设「FFN 的一行（输入方向 up_j）= 一张卡片的 key，输出方向 down_j = value」。 阶段 0 检验：卡片的**内容寻址检索**（按 cos 选神经元、阈值保留稀疏集合）能否复现该层 FFN 的真实输出。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 1. 阶段 0：按 cos……<|im_end|>
+<|im_start|>assistant
+## 1. 阶段 0：按 cos(x, up_j) 阈值稀疏化（全局分位阈值）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 1. 阶段 0：按 cos……<|im_end|>
+<|im_start|>assistant
+## 1. 阶段 0：按 cos(x, up_j) 阈值稀疏化（全局分位阈值）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：指标为每 token 的 `re……<|im_end|>
+<|im_start|>assistant
+指标为每 token 的 `rel_err = ||y_card − y_true|| / ||y_true||` 与 cosine（28 层平均）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 活跃比例 f | theta……<|im_end|>
+<|im_start|>assistant
+| 活跃比例 f | theta 范围 | rel_err | cos | |---|---|---|---| | 1.000（自检） | - | 0.0000 | 1.0000 | | 0.500 | -0.0002..0.0004 | 0.6634 | 0.7480 | | 0.250 | 0.0142..0.0206 | 0.6844 | 0.7289 | | 0.130 | 0.0240..0.0363 | 0.7393 | 0.6724 | | 0.050 | 0.0362..0.0633 | 0.8236 | 0.5625 | | 0.010 | 0.0583..0.1150 | 0.9171 | 0.3808 | | 0.005 | 0.0671..0.1368 | 0.9414 | 0.3115 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：`f=1.0` 时 rel=0，……<|im_end|>
+<|im_start|>assistant
+`f=1.0` 时 rel=0，说明 ffnn_up/ffn_down 的反量化与前向分解本身无误。 **结论：按原始余弦选神经元，丢一半就损失 66% 输出。**<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：`f=1.0` 时 rel=0，……<|im_end|>
+<|im_start|>assistant
+`f=1.0` 时 rel=0，说明 ffnn_up/ffn_down 的反量化与前向分解本身无误。 **结论：按原始余弦选神经元，丢一半就损失 66% 输出。**<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+`f=1.0` 时 rel=0，说明 ffnn_up/ffn_down 的反量化与前向分解本身无误。 **结论：按原始余弦选神经元，丢一半就损失 66% 输出。**<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2. 阶段 0b：orac……<|im_end|>
+<|im_start|>assistant
+## 2. 阶段 0b：oracle 上界控制（每个 token 按真实贡献挑 top-f）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：不看 cos，直接用 `|act……<|im_end|>
+<|im_start|>assistant
+不看 cos，直接用 `|act_j|` 或 `|act_j|·||down_j||` 排序挑 top-f（任何「选神经元」方法的天花板）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| f | oracle abs……<|im_end|>
+<|im_start|>assistant
+| f | oracle abs rel | oracle imp rel | oracle abs cos | oracle imp cos | |---|---|---|---|---| | 0.500 | 0.1103 | 0.1087 | 0.9934 | 0.9936 | | 0.250 | 0.2673 | 0.2627 | 0.9612 | 0.9624 | | 0.130 | 0.4042 | 0.3968 | 0.9091 | 0.9121 | | 0.050 | 0.5626 | 0.5525 | 0.8143 | 0.8208 | | 0.010 | 0.7338 | 0.7177 | 0.6574 | 0.6728 | | 0.005 | 0.7843 | 0.7663 | 0.5961 | 0.6167 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| f | oracle abs……<|im_end|>
+<|im_start|>assistant
+| f | oracle abs rel | oracle imp rel | oracle abs cos | oracle imp cos | |---|---|---|---|---| | 0.500 | 0.1103 | 0.1087 | 0.9934 | 0.9936 | | 0.250 | 0.2673 | 0.2627 | 0.9612 | 0.9624 | | 0.130 | 0.<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：**关键区分：** - cos ……<|im_end|>
+<|im_start|>assistant
+**关键区分：** - cos 选择 vs oracle 的差距（f=0.5：0.66 vs 0.11）→ 检索度量确实差很多； - 但 oracle 本身在 f=0.13 仍有 40% 误差 → **FFN 输出是超位置（superposition）的稠密和**， 稀疏神经元子集（13%）无论如何都表达不了。换成更聪明的 key 也突破不了这条天花板。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 3. 阶段 0c：CLIP……<|im_end|>
+<|im_start|>assistant
+## 3. 阶段 0c：CLIP 式可学习对齐能救多少？（L13，rank=64，STE top-k）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 3. 阶段 0c：CLIP 式可学习对齐能救多少？（L13，rank=64，STE top-k）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：给 query 学和 key 学……<|im_end|>
+<|im_start|>assistant
+给 query 学和 key 学一个低秩余弦度量：`q=normalize(x@A)，k_j=normalize(K_j)`， 在 f=0.5 下用 straight-through top-k 训练 120 步，再在留出 token 上评测。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：给 query 学和 key 学……<|im_end|>
+<|im_start|>assistant
+给 query 学和 key 学一个低秩余弦度量：`q=normalize(x@A)，k_j=normalize(K_j)`， 在 f=0.5 下用 straight-through top-k 训练 120 步，再在留出 token 上评测。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| f | baseline r……<|im_end|>
+<|im_start|>assistant
+| f | baseline rel / cos | oracle rel / cos | learned rel / cos | |---|---|---|---| | 0.500 | 0.6765 / 0.7380 | 0.1277 / 0.9917 | 0.6503 / 0.7602 | | 0.250 | 0.6996 / 0.7161 | 0.3123 / 0.9497 | 0.8211 / 0.5750 | | 0.130 | 0.7603 / 0.6507 | 0.4715 / 0.8811 | 0.9010 / 0.4409 | | 0.050 | 0.8489 / 0.5278 | 0.6518 / 0.7561 | 0.9573 / 0.2990 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：训练 loss 在 ~0.33 ……<|im_end|>
+<|im_start|>assistant
+训练 loss 在 ~0.33 平台（rel_tr≈0.58），只比 baseline 好一点，远未接近 oracle； 在更低 f 上反而更差（度量过拟合到训练时的 f=0.5）。 注意：这是线性 query 投影的弱版本；CLIP 的查询编码器是非线性深网络，更公平的测试需要 MLP query。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 4. 阶段结论……<|im_end|>
+<|im_start|>assistant
+## 4. 阶段结论<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 4. 阶段结论……<|im_end|>
+<|im_start|>assistant
+## 4. 阶段结论<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. **原始权重的 FFN 不……<|im_end|>
+<|im_start|>assistant
+1. **原始权重的 FFN 不能被无损转成稀疏卡片**：即使拥有神谕级的 top-f 选择器，f=0.13 也只保住 60% 输出模长（rel≈0.40）。 2. 余弦检索度量本身也选得很差（rel 0.66 @ f=0.5），但这是次要问题——学习对齐最多逼近 oracle。 3. FFN→卡片这条路若要成立，前提是**重训改变 FFN 的稀疏性**（阶段 2 的蒸馏/稀疏化），而不是无训练转换。 4. 下一步应转向 ACN 的另外半条线：用预训练模型的 token embedding 作为「词卡片」内容， 检验真实词表规模下卡片/装配体的几何性质（装配体可分、半线索补全、gap 沉默），以及上下文卡替换注意力的诊断。 # 阶段 1b / 1c 结果：词卡片 next-token 预测 + gap 沉默 vs 教师<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+1. **原始权重的 FFN 不能被无损转成稀疏卡片**：即使拥有神谕级的 top-f 选择器，f=0.13 也只保住 60% 输出模长（rel≈0.40）。 2. 余弦检索度量本身也选得很差（rel 0.66 @ f=0.5），但这是次要问题——学习对齐最多逼近 oracle。 3. FFN→卡片这条路若要成立，前提是**重训改变 FFN 的稀疏性**（阶段 2 的蒸馏/稀疏化），而不是无训练转换。 4. 下一步应转向 ACN 的另外半条线：用预训练模型的 token embedding 作为「词卡片」内容， 检<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 日期：2026-12-19 ……<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 评估片段：`RECORD..md` token 序号 `[6000, 6784)`；前 W=16 为上下文预热，之后 767 个位置预测下一个 token - 教师：Qwen2.5-1.5B-Instruct（GGUF Q4_K_M，完整 28 层 + LM head 分块） - 机器：i5-12500H / 16 GB / CPU only（总耗时约 32s 一次）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：> 修正记录：1b 第一版没把上……<|im_end|>
+<|im_start|>assistant
+> 修正记录：1b 第一版没把上下文里已经出现的卡片从候选里排除，导致检索永远命中自己（last1 acc 0.4%、gap 虚高 0.32）。修正（屏蔽 cue 词表 id）后结果如下；第一次的 2–3% 也是自命中污染，已弃用。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：> 修正记录：1b 第一版没把上……<|im_end|>
+<|im_start|>assistant
+> 修正记录：1b 第一版没把上下文里已经出现的卡片从候选里排除，导致检索永远命中自己（last1 acc 0.4%、gap 虚高 0.32）。修正（屏蔽 cue 词表 id）后结果如下；第一次的 2–3% 也是自命中污染，已弃用。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 1. 教师基线（同一批 7……<|im_end|>
+<|im_start|>assistant
+## 1. 教师基线（同一批 767 个位置）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| acc@1 | top5 |……<|im_end|>
+<|im_start|>assistant
+| acc@1 | top5 | NLL | PPL | |---|---|---|---| | **39.8%** | **64.0%** | 3.210 | 24.77 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：（自检：`output.weig……<|im_end|>
+<|im_start|>assistant
+（自检：`output.weight` 与 `token_embd.weight` 同 id 行 cosine = 0.9973–0.9975，符合 tied embedding + 不同量化精度。）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：（自检：`output.weig……<|im_end|>
+<|im_start|>assistant
+（自检：`output.weight` 与 `token_embd.weight` 同 id 行 cosine = 0.9973–0.9975，符合 tied embedding + 不同量化精度。）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+（自检：`output.weight` 与 `token_embd.weight` 同 id 行 cosine = 0.9973–0.9975，符合 tied embedding + 不同量化精度。）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2. 1b：词卡片上下文 ……<|im_end|>
+<|im_start|>assistant
+## 2. 1b：词卡片上下文 → 最近词卡片（无训练）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：query = 最近 w 张词卡……<|im_end|>
+<|im_start|>assistant
+query = 最近 w 张词卡片求和归一化（或近因加权 β^age）；检索全词表 151,936 张卡（排除上下文已出现的卡）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 变体 | acc@1 | t……<|im_end|>
+<|im_start|>assistant
+| 变体 | acc@1 | top5 | gap 均值 | ρ(gap,正确) | ρ(s1,正确) | 与教师 top1 一致 | |---|---|---|---|---|---|---| | last1（仅上一 token） | 0.13% | 2.87% | 0.0815 | +0.131 | −0.024 | 0.26% | | bag4 | 1.04% | 3.13% | 0.0338 | +0.148 | −0.085 | 1.17% | | bag8 | **1.43%** | **4.04%** | 0.0347 | +0.165 | −0.041 | 2.35% | | bag16 | 1.04% | 3.52% | 0.0343 | +0.155 | −0.094 | 1.56% | | rec16 β=0.8 | 0.52% | 3.00% | 0.0384 | +0.104 | −0.099 | 0.<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| 变体 | acc@1 | t……<|im_end|>
+<|im_start|>assistant
+| 变体 | acc@1 | top5 | gap 均值 | ρ(gap,正确) | ρ(s1,正确) | 与教师 top1 一致 | |---|---|---|---|---|---|---| | last1（仅上一 token） | 0.13% | 2.87% | 0.0815 | +0.131 | −0.024 | 0.26% | | bag4 | 1.04% | 3.13% | 0.033<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 最好 1.43% top1 ……<|im_end|>
+<|im_start|>assistant
+- 最好 1.43% top1 vs 教师 39.8%：**用词嵌入的「平均」去预测下一个词基本无效**（比随机 1/151936 高约 20 倍，但离可用差两个数量级）。 - gap 与正确率有弱正相关（+0.10~+0.17），但整体正确率太低，选择性输出最多到 top 10% 覆盖 ~2.6%，没有实用置信度。 - 结论：**静态词嵌入编码的是语义簇（1a 已证），不是序列转移**。上下文 → 下一 token 需要的是转移结构，不是词向量的质心。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 3. 1c：卡片序列记忆（……<|im_end|>
+<|im_start|>assistant
+## 3. 1c：卡片序列记忆（n-gram 4→3→2→1 回退）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 3. 1c：卡片序列记忆（n-gram 4→3→2→1 回退）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：记忆 = 训练段（去掉评估片段后……<|im_end|>
+<|im_start|>assistant
+记忆 = 训练段（去掉评估片段后的全部文本）里的 4/3/2-gram 转移计数； 预测 = 最长可匹配上下文的下一个 token 众数；`gap = 众数票数 − 次高票数`（0 表示平票/无记忆命中）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：记忆 = 训练段（去掉评估片段后……<|im_end|>
+<|im_start|>assistant
+记忆 = 训练段（去掉评估片段后的全部文本）里的 4/3/2-gram 转移计数； 预测 = 最长可匹配上下文的下一个 token 众数；`gap = 众数票数 − 次高票数`（0 表示平票/无记忆命中）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：总体（n=767）：**acc@……<|im_end|>
+<|im_start|>assistant
+总体（n=767）：**acc@1 = 16.9%**<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 命中的阶 | 占比 | ac……<|im_end|>
+<|im_start|>assistant
+| 命中的阶 | 占比 | acc@1 | 平均 gap | |---|---|---|---| | 4-gram | 9.4% | **54.2%** | 7.14 | | 3-gram | 9.9% | 30.3% | 1.87 | | 2-gram | 29.3% | 17.8% | 2.81 | | 1-gram（无记忆，回退 unigram） | 51.4% | 7.1% | 0.00 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| gap | n | acc ……<|im_end|>
+<|im_start|>assistant
+| gap | n | acc | |---|---|---| | 0（平票/无命中） | 493 | **6.3%** | | 1 | 172 | 23.8% | | 2 | 30 | 53.3% | | 3–5 | 18 | 72.2% | | 6–10 | 14 | 35.7%（样本少） | | 11+ | 40 | 60.0% |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+| gap | n | acc | |---|---|---| | 0（平票/无命中） | 493 | **6.3%** | | 1 | 172 | 23.8% | | 2 | 30 | 53.3% | | 3–5 | 18 | 72.2% | | 6–10 | 14 | 35.7%（样本少） | | 11+ | 40 | 60.0% |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- `gap > 0` 时覆盖 ……<|im_end|>
+<|im_start|>assistant
+- `gap > 0` 时覆盖 35.7%，准确率 **36.1%**（对比全量 16.9%）。 - `gap ≥ 2` 时覆盖 13.3%，准确率 **56.9%**。 - **错误预测中 72.5% 的 gap = 0**；正确步骤几乎都在 gap ≥ 1 —— 与文档 §18.2「接错时 gap=0，接对时 gap≥1」完全同形。 - 和教师对比：16.9% vs 39.8%；但「有记忆命中 + gap≥2」的 13% 覆盖上 56.9% 已接近教师全量 top1，且吐词更少。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 4. 阶段判断……<|im_end|>
+<|im_start|>assistant
+## 4. 阶段判断<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 4. 阶段判断……<|im_end|>
+<|im_start|>assistant
+## 4. 阶段判断<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 组件 | 现状 | 证据 |……<|im_end|>
+<|im_start|>assistant
+| 组件 | 现状 | 证据 | |---|---|---| | 词卡片几何（装配体/补全/语序/gap） | ✅ 成立 | 1a | | 上下文 → 最近词卡片（无训练） | ❌ 预测下一个词无效（≤1.4%） | 1b | | 卡片序列记忆（n-gram 回退） | ⚠️ 16.9% top1；gap 校准好，gap≥2 时 56.9% | 1c | | 达到教师 39.8% | 需要学习「状态 → 语言」的映射，当前词卡片/计数不够 | 1b/1c |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 这验证了文档的方向判断：卡片……<|im_end|>
+<|im_start|>assistant
+- 这验证了文档的方向判断：卡片机制适合做**记忆与置信度**这个底层（1a/1c 的 gap 信号都成立）， 但语言序列建模不是「把上下文卡平均一下找最近词」就能出来的，必须有一个学出来的映射层（或继续用 n-gram 记忆 + 回退）。 - 下一步候选： 1. 把「槽位 + 角色」加上：用 n-gram 命中装配体，加 role（词性/位置槽）再序列化，看能否把 16.9% 抬上去； 2. 训练小的「状态 → 下一卡」映射（≤10M 参数，CPU 过夜级），以 1a 词卡片为输入、教师 top1 为蒸馏目标； 3. 加时间戳反合并（τ=4）测试记忆写入/遗忘对重复文本的行为。 # 阶段 1a 结果：真实词表下的「词卡片」几何检验<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 日期：2026-12-19 ……<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 卡片内容源：Qwen2.5-1.5B-Instruct 的 `token_embd.weight`（GGUF Q4_K，逐行反量化成 fp32） - 卡片构造：embedding 1536 维 → 固定随机投影 2048 维（seed=0）→ L2 归一化 - 投影保真度：5000 随机对的原空间 vs 投影后 cos 平均绝对差 **0.0172** - 语料：`RECORD..md`（28,245 token，去重 3,443 个 token），探针词 200 个（语料内出现 ≥2 次） - 两套卡片库： - **A（混合）**：N=8192 = 3,443 语料词 + 4,749 随机词表填充 - **B（纯语料）**：N=3,443 全部为语料内词 - 说明：`RECORD..md` 引用的 11j–12E 原始代码不在本机；四条性质按文档文字重新操作化，定义如下。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：- 日期：2026-12-19 ……<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 卡片内容源：Qwen2.5-1.5B-Instruct 的 `token_embd.weight`（GGUF Q4_K，逐行反量化成 fp32） - 卡片构造：embedding 1536 维 → 固定随机投影 2048 维（seed=0）→ L2 归一化 - 投影保真度：5000 随机对的原空间 vs 投影后 cos 平均绝对差 **0.0172** - 语料<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 卡片内容源：Qwen2.5-1.5B-Instruct 的 `token_embd.weight`（GGUF Q4_K，逐行反量化成 fp32） - 卡片构造：embedding 1536 维 → 固定随机投影 2048 维（seed=0）→ L2 归一化 - 投影保真度：5000 随机对的原空间 vs 投影后 cos 平均绝对差 **0.0172** - 语料：`RECORD..md`（28,245 token，去重 3,443 个 token），探针词 200 个（语料内出现<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 1. 装配体可形成（内部 ……<|im_end|>
+<|im_start|>assistant
+## 1. 装配体可形成（内部 cos / 全库 cos）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：装配体 = 探针词 + 其 to……<|im_end|>
+<|im_start|>assistant
+装配体 = 探针词 + 其 top-K 近邻卡片；内部值 = 装配体内两两 cos 均值；全库值 = 随机卡片对 cos 均值。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| K | A：内部 cos |……<|im_end|>
+<|im_start|>assistant
+| K | A：内部 cos | A：内部/全库 | A：>3×占比 | B：内部 cos | B：内部/全库 | B：>3×占比 | |---|---|---|---|---|---|---| | 8 | 0.2851 | 4.46 | 76.0% | 0.2292 | **8.51** | 98.5% | | 16 | 0.2492 | 3.90 | 57.0% | 0.1711 | 6.35 | 90.5% | | 32 | 0.2566 | 4.02 | 44.5% | 0.1360 | 5.05 | 76.0% | | 64 | 0.3097 | 4.85 | 51.0% | 0.1143 | 4.24 | 66.5% |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| K | A：内部 cos |……<|im_end|>
+<|im_start|>assistant
+| K | A：内部 cos | A：内部/全库 | A：>3×占比 | B：内部 cos | B：内部/全库 | B：>3×占比 | |---|---|---|---|---|---|---| | 8 | 0.2851 | 4.46 | 76.0% | 0.2292 | **8.51** | 98.5% | | 16 | 0.2492 | 3.90 | 57.0% | 0.1711 | 6.35<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 全库基线：A = +0.06……<|im_end|>
+<|im_start|>assistant
+- 全库基线：A = +0.0639，B = +0.0269（全部明显 > 0，是 embedding 的锥形效应）。 - **B 库 K=8 的比值 8.51，正好落在文档的 8.4–9.2 区间**；混合库被随机噪声 token 拉低到 3.9–4.9，但仍 >3。 - K=64 时 A 库内部 cos 反升，怀疑长尾噪声 token 与谁都有中低相似度（近邻列表里被低频词污染），待查。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2. 半线索补全（给装配体……<|im_end|>
+<|im_start|>assistant
+## 2. 半线索补全（给装配体部分卡片，检索回中心词）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 2. 半线索补全（给装配体部分卡片，检索回中心词）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：装配体 = 探针 + top-1……<|im_end|>
+<|im_start|>assistant
+装配体 = 探针 + top-16 近邻；给前 m 张线索卡（向量求和后归一化），在库内（排除线索自身）检索中心词。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：装配体 = 探针 + top-1……<|im_end|>
+<|im_start|>assistant
+装配体 = 探针 + top-16 近邻；给前 m 张线索卡（向量求和后归一化），在库内（排除线索自身）检索中心词。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| m | A：acc@1 | ……<|im_end|>
+<|im_start|>assistant
+| m | A：acc@1 | A：top5 | B：acc@1 | B：top5 | |---|---|---|---|---| | 1 | 54.0% | 86.0% | 54.5% | 90.0% | | 2 | 66.0% | 91.5% | 62.5% | 94.0% | | 4 | 78.0% | 90.0% | 77.5% | 96.5% | | 8 | 75.0% | 83.0% | 88.0% | 98.0% | | 16 | 66.5% | 70.0% | 92.0% | 98.0% |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 随机猜中的基线：B 库 1/……<|im_end|>
+<|im_start|>assistant
+- 随机猜中的基线：B 库 1/3443 ≈ 0.03%。 - 留一线索稳定性（m=16，逐张去掉一张线索）： - A：top1 不变 82.6%，仍正确 63.7%，16 次全不变 51.0% - B：top1 不变 **93.8%**，仍正确 87.9%，16 次全不变 68.0% - （这是「独立性 0.94–0.98」的操作化类比：B 库 93.8% 接近 0.94 下沿）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 3. 语序无关 / 内容相……<|im_end|>
+<|im_start|>assistant
+## 3. 语序无关 / 内容相关<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 3. 语序无关 / 内容相……<|im_end|>
+<|im_start|>assistant
+## 3. 语序无关 / 内容相关<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- m=8 线索，随机打乱 5 ……<|im_end|>
+<|im_start|>assistant
+- m=8 线索，随机打乱 5 次（每次重排同一集合）： - **top1 不变 100.0%**，top1 分数最大差 0.00（对线索 id 排序后再求和，消除浮点求和顺序差） - 替换 1 张线索卡为随机库内卡片（5 次）： - A：top1 改变 **20.5%**，gap 平均变化 0.0526 - B：top1 改变 **16.8%**，gap 平均变化 0.0567 - 解释：装配体按集合语义工作（顺序无关成立）；单张卡只占 1/8 权重，所以替换单张的敏感度有限但稳定可见。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+- m=8 线索，随机打乱 5 次（每次重排同一集合）： - **top1 不变 100.0%**，top1 分数最大差 0.00（对线索 id 排序后再求和，消除浮点求和顺序差） - 替换 1 张线索卡为随机库内卡片（5 次）： - A：top1 改变 **20.5%**，gap 平均变化 0.0526 - B：top1 改变 **16.8%**，gap 平均变化 0.0567 - 解释：装配体按集合语义工作（顺序无关成立）；单张卡只占 1/8 权重，所以替换单张的敏感度有限但稳定可见。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 4. gap 分桶与沉默阈……<|im_end|>
+<|im_start|>assistant
+## 4. gap 分桶与沉默阈值（m=1,2,4,8,16 混合 n=1000）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：正确答案 = 检索到的 top1……<|im_end|>
+<|im_start|>assistant
+正确答案 = 检索到的 top1 就是被隐藏的中心词。`gap = top1 − top2` 分数差。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：正确答案 = 检索到的 top1……<|im_end|>
+<|im_start|>assistant
+正确答案 = 检索到的 top1 就是被隐藏的中心词。`gap = top1 − top2` 分数差。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 库 | 总体 acc | S……<|im_end|>
+<|im_start|>assistant
+| 库 | 总体 acc | Spearman(gap, 正确) | Spearman(top1 cos, 正确) | |---|---|---|---| | A | 67.9% | +0.465 | −0.063 | | B | 74.9% | +0.374 | +0.066 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：B 库 gap 五等分：……<|im_end|>
+<|im_start|>assistant
+B 库 gap 五等分：<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| gap 区间 | 正确率 |……<|im_end|>
+<|im_start|>assistant
+| gap 区间 | 正确率 | |---|---| | 0.0002–0.0393 | 44.0% | | 0.0395–0.0925 | 62.5% | | 0.0927–0.1522 | 82.5% | | 0.1523–0.2328 | 89.5% | | 0.2330–0.6227 | **96.0%** |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| gap 区间 | 正确率 |……<|im_end|>
+<|im_start|>assistant
+| gap 区间 | 正确率 | |---|---| | 0.0002–0.0393 | 44.0% | | 0.0395–0.0925 | 62.5% | | 0.0927–0.1522 | 82.5% | | 0.1523–0.2328 | 89.5% | | 0.2330–0.6227 | **96.0%** |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+| gap 区间 | 正确率 | |---|---| | 0.0002–0.0393 | 44.0% | | 0.0395–0.0925 | 62.5% | | 0.0927–0.1522 | 82.5% | | 0.1523–0.2328 | 89.5% | | 0.2330–0.6227 | **96.0%** |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：选择性输出（按 gap 从高到低……<|im_end|>
+<|im_start|>assistant
+选择性输出（按 gap 从高到低取覆盖）：<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 覆盖率 | 10% | 20……<|im_end|>
+<|im_start|>assistant
+| 覆盖率 | 10% | 20% | 30% | 50% | 100% | |---|---|---|---|---|---| | B 库正确率 | **96.0%** | 96.0% | 94.3% | 90.8% | 74.9% | | A 库正确率 | 93.0% | 95.0% | 94.0% | 90.6% | 67.9% |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- **gap 是有效置信度**……<|im_end|>
+<|im_start|>assistant
+- **gap 是有效置信度**：低 gap 桶 44% → 高 gap 桶 96%，单调清晰。 - **top1 绝对相似度不是有效置信度**（B 库 +0.066；五等分 61/75/79/78.5/81，无反向规律）——和文档「得分越高反而越容易错」的 toy 结果方向一致处仅在：绝对分不能替代 gap。 - 只输出_top 20% 高把握_：覆盖率 20% 时 96% 正确，与文档 toy 的「只说有把握的（60% 覆盖 98.1%）」同构，只是规模与任务不同。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：- **gap 是有效置信度**……<|im_end|>
+<|im_start|>assistant
+- **gap 是有效置信度**：低 gap 桶 44% → 高 gap 桶 96%，单调清晰。 - **top1 绝对相似度不是有效置信度**（B 库 +0.066；五等分 61/75/79/78.5/81，无反向规律）——和文档「得分越高反而越容易错」的 toy 结果方向一致处仅在：绝对分不能替代 gap。 - 只输出_top 20% 高把握_：覆盖率 20% 时 96% 正确，与文档 toy<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 5. 语义预览（B 库 t……<|im_end|>
+<|im_start|>assistant
+## 5. 语义预览（B 库 top-6 近邻，直接解码）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 词 | 近邻（cos） | ……<|im_end|>
+<|im_start|>assistant
+| 词 | 近邻（cos） | |---|---| | 大脑 | 脑(0.608), 脑子里(0.430), neuronal(0.399), neurons(0.355), cortical(0.329), Cognitive(0.312) | | 模型 | model(0.822), models(0.765), Models(0.737), models(0.656), /model(0.641) | | 注意力 | attention(0.625), Attention(0.602), attention(0.580), 注意(0.328), 注意(0.326) | | 记忆 | memory(0.745), Memory(0.709), _memory(0.643), -memory(0.622), 内存(0.522), remembered(0.518) | | 语言 | language(0.858), Langu<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+| 词 | 近邻（cos） | |---|---| | 大脑 | 脑(0.608), 脑子里(0.430), neuronal(0.399), neurons(0.355), cortical(0.329), Cognitive(0.312) | | 模型 | model(0.822), models(0.765), Models(0.737), models(0.656), /model(0.641) | | 注意力 | attention(0.625), Attention(0.602), attention(<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：（`鸡蛋`、`苹果` 这类词较差……<|im_end|>
+<|im_start|>assistant
+（`鸡蛋`、`苹果` 这类词较差：BPE 切分/低频导致单 token 向量语义弱。）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：（`鸡蛋`、`苹果` 这类词较差……<|im_end|>
+<|im_start|>assistant
+（`鸡蛋`、`苹果` 这类词较差：BPE 切分/低频导致单 token 向量语义弱。）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 6. 结论与限制……<|im_end|>
+<|im_start|>assistant
+## 6. 结论与限制<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. **真实词表规模下，预训练……<|im_end|>
+<|im_start|>assistant
+1. **真实词表规模下，预训练 embedding 的卡片几何成立**：装配体可分（B 库比值 8.51，>3× 占比 98.5%）、半线索补全 54.5%→92%、语序无关 100%、gap 与正确率强相关（五等分 44%→96%）。 2. 与阶段 0 对照：FFN 行向量的余弦检索是「没被训练过的对齐」，词 embedding 是「被训练过的对齐」（CLIP 同理），所以同一套卡片机制在词卡片上直接可用。 3. 限制： - 四条度量是重新操作化的，原始 11j–12E 代码不在本机，数值不能逐位对齐文档； - 半线索补全的装配体由同一 embedding 的近邻构成（自指任务），测的是簇补全，不是通用问答； - 库是抽样（8192 / 3443），不是完整 151,936 词表； - 无训练，无时间戳反合并（τ=4）参与本测试。 # 阶段 2 结果：把 Transformer 权重转成 ACN 卡片架构——两半权重分别体检<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- 日期：2026-12-19 ……<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 评估片段：`RECORD..md` token `[6000, 6784)`；前 W=16 预热，评估 767 个位置 - 教师基线（同片段）：**acc@1 39.8% · top5 64.0% · NLL 3.210 · PPL 24.77**<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：- 日期：2026-12-19 ……<|im_end|>
+<|im_start|>assistant
+- 日期：2026-12-19 - 评估片段：`RECORD..md` token `[6000, 6784)`；前 W=16 预热，评估 767 个位置 - 教师基线（同片段）：**acc@1 39.8% · top5 64.0% · NLL 3.210 · PPL 24.77**<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2a：attention ……<|im_end|>
+<|im_start|>assistant
+## 2a：attention 权重 → 上下文卡片（逐层误差，28 层平均）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+## 2a：attention 权重 → 上下文卡片（逐层误差，28 层平均）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：对每层每头：`score = q……<|im_end|>
+<|im_start|>assistant
+对每层每头：`score = q·k/√d`（权重来自 `attn_q/attn_k`），每个 token 只保留得分前 f 的上下文位置，比较转换后的 `attn_out`（已乘 `W_o`）与真实 attention 输出。 两种权重形态： - **renorm**：只对选中的 top-f 位置做 softmax（尾部直接截掉，不再把概率泄漏给 sink） - **relu**：`w = max(0, score − θ_f)` 不归一化（ACN 设想里的“无 softmax”形态），另给一个 oracle 标量 α 校准<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| f | softmax 质量……<|im_end|>
+<|im_start|>assistant
+| f | softmax 质量保留 | renorm rel_err | renorm cos | relu 原始 rel | relu α 校准 rel | |---|---|---|---|---|---| | 0.50 | 0.983 | 0.020 | 0.9997 | 514.8 | 0.751 | | 0.25 | 0.942 | 0.060 | 0.9975 | 210.4 | 0.720 | | 0.13 | 0.888 | 0.120 | 0.9910 | 101.2 | 0.694 | | 0.05 | 0.790 | 0.261 | 0.9629 | 36.6 | 0.669 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| f | softmax 质量……<|im_end|>
+<|im_start|>assistant
+| f | softmax 质量保留 | renorm rel_err | renorm cos | relu 原始 rel | relu α 校准 rel | |---|---|---|---|---|---| | 0.50 | 0.983 | 0.020 | 0.9997 | 514.8 | 0.751 | | 0.25 | 0.942 | 0.060 | 0.9975 | 210.4 | 0<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- **attention 天然……<|im_end|>
+<|im_start|>assistant
+- **attention 天然稀疏**：前 13% 的上下文位置承载 88.8% 的 softmax 质量；截尾后误差只有 0.12。 - 各层平均 sink 质量约 0.31，但 top-f 截尾不破坏它（只截尾部）。 - **关键**：`relu(score−θ)` 这种无指数权重形态完全不行（α 校准后相对误差仍 0.67–0.75）——attention 的“指数锐度”不能丢。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2b：attention→……<|im_end|>
+<|im_start|>assistant
+## 2b：attention→卡片 端到端（FFN 保持教师原样）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 设置 | acc@1 | t……<|im_end|>
+<|im_start|>assistant
+| 设置 | acc@1 | top5 | NLL | PPL | |---|---|---|---|---| | 教师（基线） | 39.8% | 64.0% | 3.210 | 24.77 | | renorm f=0.50 | **39.5%** | 63.8% | 3.220 | 25.02 | | renorm f=0.25 | **39.0%** | 63.1% | 3.245 | 25.65 | | renorm f=0.13 | **39.0%** | 62.2% | 3.288 | 26.78 | | relu_norm f=0.25 | 2.1% | 5.5% | 9.371 | 11737 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| 设置 | acc@1 | t……<|im_end|>
+<|im_start|>assistant
+| 设置 | acc@1 | top5 | NLL | PPL | |---|---|---|---|---| | 教师（基线） | 39.8% | 64.0% | 3.210 | 24.77 | | renorm f=0.50 | **39.5%** | 63.8% | 3.220 | 25.02 | | renorm f=0.25 | **39.0%** | 63.1% | 3.245 | 2<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+| 设置 | acc@1 | top5 | NLL | PPL | |---|---|---|---|---| | 教师（基线） | 39.8% | 64.0% | 3.210 | 24.77 | | renorm f=0.50 | **39.5%** | 63.8% | 3.220 | 25.02 | | renorm f=0.25 | **39.0%** | 63.1% | 3.245 | 25.65 | | renorm f=0.13 | **39.0%** | 62.2% | 3.288 | 26.78 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：- **attention 这半……<|im_end|>
+<|im_start|>assistant
+- **attention 这半可以转**：top 13% 位置 + 选中集内重归一化，top1 只掉 0.8 个点（39.8→39.0），PPL +8%；top 50% 几乎无损（PPL +1%）。 - 换成“relu 无 softmax”权重直接崩（PPL 11737×）→ 权重形态必须是 exp 型（可以只在选中的卡片集合内归一化）。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2c：FFN→概念卡片 端……<|im_end|>
+<|im_start|>assistant
+## 2c：FFN→概念卡片 端到端（attention 保持教师原样）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| 设置 | acc@1 | t……<|im_end|>
+<|im_start|>assistant
+| 设置 | acc@1 | top5 | NLL | PPL | |---|---|---|---|---| | 教师（基线） | 39.8% | 64.0% | 3.210 | 24.77 | | cos 选 top 50% 神经元 | 9.8% | 22.8% | 7.491 | 1791.9 | | cos 选 top 13% 神经元 | 3.4% | 8.3% | 12.674 | 319304 | | **oracle 选 top 50%**（按真实贡献） | **39.1%** | 63.2% | 3.207 | **24.70** | | oracle 选 top 13% | 33.5% | 56.2% | 3.776 | 43.65 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：| 设置 | acc@1 | t……<|im_end|>
+<|im_start|>assistant
+| 设置 | acc@1 | top5 | NLL | PPL | |---|---|---|---|---| | 教师（基线） | 39.8% | 64.0% | 3.210 | 24.77 | | cos 选 top 50% 神经元 | 9.8% | 22.8% | 7.491 | 1791.9 | | cos 选 top 13% 神经元 | 3.4% | 8.3% | 12.674 | 31<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：**这一组数字把整个 FFN 转……<|im_end|>
+<|im_start|>assistant
+**这一组数字把整个 FFN 转化问题重新定位了：**<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：1. 原始 `cos(x, ff……<|im_end|>
+<|im_start|>assistant
+1. 原始 `cos(x, ffn_up_j)` 选神经元 → 端到端崩（PPL 24.77 → 1791.9 @ f=0.5），**选择器是唯一瓶颈**。 2. **oracle 选前一半神经元，端到端完全无损**（PPL 24.70 ≈ 教师 24.77；top1 39.1% ≈ 39.8%）。 也就是说“FFN 变卡片”本身不需要重训（至少保留 50% 时）；阶段 0 看到的局部 rel_err≈0.11 并没有在端到端累积成故障。 3. 保留 13% 时 oracle 也还能到 33.5% top1 / PPL 43.65——比之前单层误差推断的“崩掉”好得多。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+继续介绍一下我们刚才的主题。<|im_end|>
+<|im_start|>assistant
+1. 原始 `cos(x, ffn_up_j)` 选神经元 → 端到端崩（PPL 24.77 → 1791.9 @ f=0.5），**选择器是唯一瓶颈**。 2. **oracle 选前一半神经元，端到端完全无损**（PPL 24.70 ≈ 教师 24.77；top1 39.1% ≈ 39.8%）。 也就是说“FFN 变卡片”本身不需要重训（至少保留 50% 时）；阶段 0 看到的局部 rel_err≈0.11 并没有在端到端累积成故障。 3. 保留 13% 时 oracle 也还能到 33.5% top1 / P<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2.4 权重转化总账（截至……<|im_end|>
+<|im_start|>assistant
+## 2.4 权重转化总账（截至本阶段）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：## 2.4 权重转化总账（截至……<|im_end|>
+<|im_start|>assistant
+## 2.4 权重转化总账（截至本阶段）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：| Transformer 权重……<|im_end|>
+<|im_start|>assistant
+| Transformer 权重 | 转成 ACN 什么 | 状态 | |---|---|---| | `token_embd` | 词卡片（D=2048，语义装配体/补全/gap） | ✅ 已测成立（1a） | | `attn_q/k/v/o` | 上下文卡片检索（top-f + 选中集内重归一化） | ✅ 端到端近乎无损（PPL +1% @ f=0.5，+8% @ f=0.13） | | `ffn_gate/up/down` | 概念卡片（top-f 神经元） | ⚠️ **选择器未解决**：oracle f=0.5 无损，但 cos 选择崩；需要学一个「重要性选择器」 | | `output` (LM head) | 序列化 / 重建出口 | 保留（已有 top1/top5/gap） | | RMSNorm / residual | 状态总线 | 保留 |<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：## 2.5 下一步（唯一关键）……<|im_end|>
+<|im_start|>assistant
+## 2.5 下一步（唯一关键）<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请解释下面的内容：学一个便宜的神经元重要性选择器：……<|im_end|>
+<|im_start|>assistant
+学一个便宜的神经元重要性选择器：给定 x，近似排序 `|act_j|·‖down_j‖`（或 log 重要性）， 目标是在 f=0.5 时接近 oracle 的 **PPL 24.70**。阶段 0c 的 rank-64 线性 cos 度量是弱尝试（L13 `rel` 只从 0.677→0.650）； 下一步用「直接回归 log 重要性」+ 非线性 query（小 MLP）+ 可学 key 表，在单层（L13）先测 selector recall / top-f 端到端误差，再决定是否推到 28 层。<|im_end|>
+<|im_start|>system
+你是一个乐于助人的中文 AI 助手。<|im_end|>
+<|im_start|>user
+请总结这段文字的要点：学一个便宜的神经元重要性选择器：……<|im_end|>
+<|im_start|>assistant
+学一个便宜的神经元重要性选择器：给定 x，近似排序 `|act_j|·‖down_j‖`（或 log 重要性）， 目标是在 f=0.5 时接近 oracle 的 **PPL 24.70**。阶段 0c 的 rank-64 线性 cos 度量是弱尝试（L13 `rel` 只从 0.677→0.650）； 下一步用「直接回归 log 重要性」+ 非线性 query（小 MLP）+ 可学 key 表，在<|im_end|>

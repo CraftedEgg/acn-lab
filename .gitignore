@@ -3,3 +3,12 @@ runs/
 models/
 __pycache__/
 *.pyc
+__pycache__/
+*.pyc
+*.pt
+*.npz
+*.npy
+cards*/
+models/
+runs/
+data/corpus_cache/

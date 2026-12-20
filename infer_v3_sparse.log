@@ -1,0 +1,4 @@
+[sel] 28 选择器, sparsity=0.5, attn_f=0.25
+你好，很高兴见到你。我是人工智能，很高兴为你服务。
+
+[stats] prefill 2.3s; 14 tokens, 4.7s total, 2.98 tok/s (excl. load), sparsity=0.5, attn_f=0.25
