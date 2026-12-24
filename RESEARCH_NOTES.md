@@ -101,7 +101,7 @@
 想法：**attention-score 驱动的驱逐（H2O/SnapKV 式）**：
 - A1 全局 importance top-M（H2O 长程重击者）oracle：T=2048 PPL **696.6**（很糟！）→ 原因：早期 query 失去自己的近期上下文（全局集合固定，早段可见集被掏空）。**这条不能直接做**。
 - A2 修正：per-query allowed = sink(4) + **自己的 recent R** + 全局 HH(1024−R−4)。脚本 `diag_hh_budget_v2.py`，T=2048 测 R=32/64/128/256；本日关机时还在跑（结果写入 `runs/hh_oracle_budget_v2.json`）。
-  **已出结果（19:45）：R=32 → PPL 19.717；R=64 → 19.615；R=128 → 19.681**（对比 FIFO 21.22、全量 19.01）。
+  **已出结果（19:45）：R=32 → PPL 19.717；R=64 → 19.615；R=128 → 19.681；R=256 → 19.790**（对比 FIFO 21.22、全量 19.01）。最优 R=64。
   → **H2O/SnapKV 式重击者 + 每 query 自己的近期窗口，在同样 M=1024 预算下有效，几乎追平全量！**
   下一步：把"全局 oracle importance"换成可实现的因果版本（SnapKV observation window / 流式 H2O 累积）。
   注：全局 importance 用了未来 query，是不可直接部署的 oracle，但证明方向成立。
