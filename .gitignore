@@ -12,3 +12,5 @@ cards*/
 models/
 runs/
 data/corpus_cache/
+export_cards_local.log
+
