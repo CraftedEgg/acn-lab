@@ -67,7 +67,26 @@ py -3.14 diag_int8_vs_gguf.py                                               # in
 
 结果 JSON：`runs/official_qwen_eval.json`、`runs/official_bf16_eval.json`、`runs/gguf_fp32_eval.json`、`runs/int8_vs_gguf_weights.json`
 
-## 4. 后续可选
+## 4. 官方 bf16 直出 int8 卡片（已做，补回差距）
 
-- 想补回这 5%：直接用官方 bf16 safetensors 导出 int8 卡片（绕开 Q4_K_M），预计能拿回大头（≈4%）。
-- VSA 接入的对比数字（19.71 @1024）是相对 cards int8 full-attention；相对官方原版是 +5.14%。
+新增 `export_cards_bf16.py`：从官方 `model.safetensors`（bf16）直接做逐行 int8 量化，
+输出 `cards15b_int8_official/`（1.55 GB，格式与 cards15b_int8 完全相同），**绕开 Q4_K_M**。
+
+| 体系 | T=512 PPL | T=1024 PPL |
+|---|---|---|
+| 官方 bf16（fp32 计算） | 25.2747 | 18.7471 |
+| 旧：Q4_K_M→int8（cards15b_int8） | 26.4791 | 19.7098 |
+| **新：官方 bf16→int8（cards15b_int8_official）** | **25.3383** | **18.7460** |
+| 新 vs 官方 | +0.25% | −0.01% |
+
+int8 相对 bf16（fp32）的权重误差：L00 的 wq 1.15%、wg 0.88%、wu 0.86%、wd 1.03%（和旧卡片的 int8 步同量级）。
+耗时（独立进程）：T=512 9.0s，T=1024 15.5s；峰值 RSS：T=512 2374 MB，T=1024 3219 MB
+（同一脚本下旧卡 T=1024 为 3218 MB，两者一致；与之前 vsa_perf 中 2428 MB 的差异来自测量/分配器波动）。
+
+**结论：把权重源换成官方 bf16 之后，int8 卡片几乎完全追平官方原版（差 ≤0.25%）。**
+复现：`py -3.14 export_cards_bf16.py` → `py -3.14 eval_cards_official.py --T 1024`
+
+## 5. 后续
+
+- VSA 接入的对比数字（19.71 @1024）是相对旧 cards int8 full-attention；相对官方原版是 +5.14%。
+  新卡片的 full-attention 是 18.746 @1024，已与官方一致。
