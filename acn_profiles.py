@@ -29,8 +29,9 @@ class Profile:
 PROFILES: dict[str, Profile] = {
     "full": Profile(
         name="full", backend="full",
-        title="原版全量 attention（教师基线）",
-        description="用同一份 int8 卡片权重做完整 attention，质量最好，但显存/内存随上下文线性增长。",
+        title="全量 attention 基线（Q4_K_M→int8 卡片权重，非官方原版）",
+        description="用同一份 int8 卡片权重做完整 attention；这是同权重教师基线，不是官方 bf16 原版。"
+                    "官方 bf16 实测比它低 4.7–5.1% PPL（见 OFFICIAL_QWEN_COMPARISON.md）。",
         measured_ppl={"512": 26.48, "1024": 19.71, "2048": 19.01, "4096": 15.42},
         measured_peak_rss_mb={"512": 2363.6, "1024": 2428.3},
     ),
