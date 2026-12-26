@@ -2,6 +2,8 @@
 
 > 给接手同学（RTX 5060）和你的 Agent。配合 `HANDOVER.md` 阅读。
 
+> **本次交付说明**：只发 `acn-handover.zip`（微缩版，无 1.4GB cards zip）。同学机器上有 Qwen3.5-9B，但本包目标模型是 Qwen2.5-1.5B-Instruct（结构不同，9B 在 5060 8GB 上也放不下 fp16/int8）；P0 先决定用哪种方式获得 Qwen2.5-1.5B 卡片（下载官方权重后 `export_cards_bf16.py` 生成，或之后另行传输 cards zip）。
+
 ## 0. 我们的目标（一句话）
 
 在 RTX 5060 上把 ACN 从“离线探针 + 慢速 CPU serving”推进到**可验证的可用原型**：

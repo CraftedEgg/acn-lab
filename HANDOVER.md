@@ -19,6 +19,17 @@
 
 ---
 
+## 1.5 本次交付范围与模型选择（重要）
+
+- **本次只发 `acn-handover.zip`（0.43MB，微缩版），不含 1.4GB 的 `acn-cards15b_int8_official.zip`**（同学不愿花流量下载）。
+- 同学机器上有 **Qwen3.5-9B**：可以当作独立对照/聊天模型（4bit GGUF），但**本包全部脚本与结果基于 Qwen2.5-1.5B-Instruct**（28 层、d=1536、12 头/2 KV 头、d_ff=8960、vocab 151936、RoPE θ=1e6）。Qwen3.5-9B 结构参数不同，不能直接套本包的 int8 卡片管线；而且 9B 在 5060 8GB 上 fp16 放不下（约 18GB），int8 也约 9GB，只能 4bit GGUF 推理。
+- 获取 Qwen2.5-1.5B 卡片的两条路：
+  1. 下载官方 Qwen2.5-1.5B-Instruct 权重（约 3GB，modelscope）→ `python export_cards_bf16.py --safetensors <...>/model.safetensors --out cards15b_int8_official`（几分钟）；
+  2. 之后另行传 `acn-cards15b_int8_official.zip`（1.4GB）。
+- 若坚持只用本地 Qwen3.5-9B：需要单独做模型适配（读 config、改写 Cards/导出/注意力，并解决显存），不属于本交接包既定路线，建议先单独评估。
+
+---
+
 ## 2. 已确认的数字（全部 T=1024 文档切片 tokens[0:1024]，位置 16..T-2）
 
 ### 2.1 基线与 int8 卡片（无损）
