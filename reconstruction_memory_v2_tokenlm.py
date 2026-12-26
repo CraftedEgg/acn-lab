@@ -63,14 +63,16 @@ class SkeletonEncoder(nn.Module):
 class TokenMem(nn.Module):
     """骨架 encoder + 小 token LM（骨架卡 -> memory tokens -> 自回归生成块 token）。"""
 
-    def __init__(self, nkv, c, G, hd, V, d=128, nheads=4, nlayers=2, dropout=0.1):
+    def __init__(self, nkv, c, G, hd, V, d=128, nheads=4, nlayers=2, dropout=0.1, parallel=False):
         super().__init__()
         self.nkv, self.c, self.G, self.hd, self.V, self.d = nkv, c, G, hd, V, d
+        self.parallel = parallel
         self.enc = SkeletonEncoder(nkv, c, hd)
         self.mem_proj = nn.Linear(hd, d)
-        self.tok_emb = nn.Embedding(V, d)
+        if not parallel:
+            self.tok_emb = nn.Embedding(V, d)
+            self.bos = nn.Parameter(torch.zeros(d))
         self.pos = nn.Parameter(torch.randn(G, d) * 0.02)
-        self.bos = nn.Parameter(torch.zeros(d))
         dec_layer = nn.TransformerDecoderLayer(
             d_model=d, nhead=nheads, dim_feedforward=2 * d, dropout=dropout,
             batch_first=True, activation="gelu", norm_first=True,
@@ -80,6 +82,14 @@ class TokenMem(nn.Module):
         self.head = nn.Linear(d, V)
         cm = torch.full((G, G), float("-inf"))
         self.register_buffer("causal", torch.triu(cm, diagonal=1))
+
+    def par_logits(self, mem):
+        """非自回归并行解码：G 个位置查询一次性交叉注意骨架卡 -> [B,G,V]。"""
+        B = mem.shape[0]
+        x = self.pos[:self.G].unsqueeze(0).expand(B, self.G, self.d).contiguous()
+        x = self.dec(x, mem)
+        x = self.norm(x)
+        return self.head(x)
 
     def mem_tokens(self, kb, vb):
         ks, vs = self.enc.pool(kb, vb)                       # [B,nkv,c,hd]
@@ -132,6 +142,7 @@ def main():
     ap.add_argument("--T-test", type=int, default=1024)
     ap.add_argument("--train-start", type=int, default=1024)
     ap.add_argument("--d", type=int, default=128)
+    ap.add_argument("--arch", choices=["ar", "par"], default="ar", help="ar=自回归小LM；par=非自回归并行解码")
     ap.add_argument("--nlayers", type=int, default=2)
     ap.add_argument("--nheads", type=int, default=4)
     ap.add_argument("--dropout", type=float, default=0.1)
@@ -204,7 +215,8 @@ def main():
     for c in [int(x) for x in args.cs.split(",")]:
         torch.manual_seed(args.seed + c)
         gen = torch.Generator().manual_seed(args.seed + c)
-        model = TokenMem(nkv, c, G, hd, V, d=args.d, nheads=args.nheads, nlayers=args.nlayers, dropout=args.dropout)
+        model = TokenMem(nkv, c, G, hd, V, d=args.d, nheads=args.nheads, nlayers=args.nlayers, dropout=args.dropout,
+                         parallel=(args.arch == "par"))
         params_n = sum(p.numel() for p in model.parameters())
         opt = torch.optim.Adam(model.parameters(), lr=args.lr)
         t1 = time.perf_counter(); losses = []; accs = []
@@ -213,7 +225,10 @@ def main():
             kb, vb, tl = KB[idx], VB[idx], TL[idx]
             opt.zero_grad(set_to_none=True)
             mem = model.mem_tokens(kb, vb)
-            logits = model.teacher_logits(mem, tl)
+            if args.arch == "par":
+                logits = model.par_logits(mem)
+            else:
+                logits = model.teacher_logits(mem, tl)
             loss = F.cross_entropy(logits.reshape(-1, V), tl.reshape(-1))
             loss.backward(); opt.step()
             if step % 300 == 0 or step == args.steps - 1:
@@ -228,7 +243,10 @@ def main():
         with torch.no_grad():
             mem_te = model.mem_tokens(kb_te, vb_te)
             t2 = time.perf_counter()
-            gen_loc = model.generate(mem_te, G)
+            if args.arch == "par":
+                gen_loc = model.par_logits(mem_te).argmax(-1)
+            else:
+                gen_loc = model.generate(mem_te, G)
             gen_s = time.perf_counter() - t2
             tok_acc = (gen_loc == tl_te).float().mean().item()
             per_pos = (gen_loc == tl_te).float().mean(0).tolist()
@@ -240,7 +258,7 @@ def main():
             lg = forward_subset_recon(cards, te_ids, FixedMem(khat, vhat), G, 0)
             fwd_s = time.perf_counter() - t3
         ppl, acc, _ = ppl_acc(lg, te_ids)
-        item = {"c": c, "compression": G / c, "params": params_n,
+        item = {"arch": args.arch, "c": c, "compression": G / c, "params": params_n,
                 "ce_last": losses[-1], "tf_acc_last": accs[-1], "train_s": train_s,
                 "token_acc": tok_acc, "token_acc_per_pos": per_pos, "gen_s": gen_s,
                 "ppl": ppl, "acc": acc, "delta_ppl_pct": (ppl / ppl_f - 1) * 100.0, "fwd_s": fwd_s}
