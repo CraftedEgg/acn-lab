@@ -1,0 +1,4 @@
+[full] PPL=18.7460 acc=0.4399 fwd=10.2s
+[quant] {"bits": 8, "scheme": "kivi", "group": 0, "bytes_per_block": 8192.0, "vs_fp32": 4.0, "ppl": 18.736095428466797, "acc": 0.4389275014400482, "delta_ppl_pct": -0.05281686020808252, "fwd_s": 10.494741499998781}
+[quant] {"bits": 4, "scheme": "kivi", "group": 0, "bytes_per_block": 4096.0, "vs_fp32": 8.0, "ppl": 1625.5870361328125, "acc": 0.05163852870464325, "delta_ppl_pct": 8571.649108019788, "fwd_s": 10.654432600000291}
+[quant] {"bits": 2, "scheme": "kivi", "group": 0, "bytes_per_block": 2048.0, "vs_fp32": 16.0, "ppl": 2361.677734375, "acc": 0.03972194716334343, "delta_ppl_pct": 12498.304589979489, "fwd_s": 10.915993200003868}

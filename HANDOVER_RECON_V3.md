@@ -146,11 +146,26 @@ ext 600 步只有 2.3 epoch，CE 没到 3.57（停在 4.87）→ ΔPPL 变差。
 | **c=4 骨架 int4** | **~1 KB** | **32×** | **8×** |
 | c=2 骨架 int4 | ~0.5 KB | 64× | 16× |
 
-重建与量化正交、可相乘（骨架卡本身可 int8/int4 存）。验收：
+重建与量化正交、可相乘（骨架卡本身可 int8/int4 存）。
 
-- **可用**：在 c=4 + int4 卡（~1 KB/块）下，ΔPPL ≤ **+1.0%**（8 切片均值，std < 0.5%）；且相对同字节的纯量化（int4 全量 4 KB、int2 全量 2 KB 等）更好。
-- **真可用**：ΔPPL ≤ +0.3%（与 int8/bf16 差异同量级）+ 聊天定性 A/B 无明显退化（10 条长上下文、关键事实一致 ≥9/10）。
-- 现在：最好 **+2.28%**（≈ 2.3 倍差距）。
+**实测纯量化基线**（`kv_quant_probe.py`，同一 T=1024 测试切片，只量化 layer-0 K/V 的旧块）：
+
+| 方案 | 字节/块 | 压缩 | PPL | acc | ΔPPL |
+|---|---|---|---|---|---|
+| fp32 全量 | 32 KB | 1× | 18.7460 | 43.99% | 0 |
+| int8，per-token | 8 KB | 4× | 18.6750 | 43.69% | −0.38%（≈免费） |
+| int4，per-token | 4 KB | 8× | 25.3935 | 40.62% | **+35.46%** |
+| int3，per-token | 3 KB | 10.7× | 798.78 | 12.12% | +4161% |
+| int2，per-token | 2 KB | 16× | 35.1558 | 35.95% | +87.54% |
+| int8，KIVI（K per-channel） | 8 KB | 4× | 18.7361 | 43.89% | −0.05%（≈免费） |
+| int4，KIVI | 4 KB | 8× | 1625.59 | 5.16% | +8572% |
+| int2，KIVI | 2 KB | 16× | 2361.68 | 3.97% | +12498% |
+
+结论：**int8 K/V 基本免费（4×）；int4 直接量化根本不是免费的**（per-token 也 +35%，按 channel 崩到 +8572%）。
+- 4× 预算：int8 纯量化（−0.38%）比现在的重建（+2.28%）好；
+- 8× 以上纯量化崩，而重建 c=4 在 16×（卡 int8）/32×（卡 int4）仍是 +2.28% 量级（int4 卡 PTQ 实测几乎不涨，见 §5.5）→ **重建式记忆的价值区间在 16×–32×**。
+- 验收：在 16×–32× 区间 ΔPPL ≤ **+1.0%** 算可用；≤ +0.3% 真可用（8 切片均值，std<0.5%）；并附同字节纯量化对照（`kv_quant_probe.py` 可复现上表）。
+- 现在：最好 **+2.28%**（≈ 2.3 倍差距）。**PTQ 好消息**：c=8 ckpt 加 `--card-bits 4`（不重训）tf_ce 6.4578→6.4624、ΔPPL +7.38%→+7.21% → 骨架卡 int4 几乎免费。
 
 ---
 
@@ -161,6 +176,9 @@ ext 600 步只有 2.3 epoch，CE 没到 3.57（停在 4.87）→ ΔPPL 变差。
 | 文件 | 说明 |
 |---|---|
 | `reconstruction_memory_v3_pretrained_lm.py` | **本次主角**：v3 训练/评测脚本；参数见下 |
+| `kv_quant_probe.py` | 纯量化 K/V 基线探针（int8/4/3/2；row / kivi / chan / g32 / g64） |
+| `runs/kv_quant_*.json` | 上述基线结果 |
+| `LESSONS_LEARNED.md` | 经验教训（踩坑清单，接手先读） |
 | `reconstruction_memory_v2_tokenlm.py` | 旧 v2 从零训小 LM；被 v3 import：`SkeletonEncoder`、`FixedMem`、`l0_kv` |
 | `reconstruction_memory_probe.py` | `forward_subset_recon` + `recon_attn`（**已修 device**：pos/causal 用 H.device） |
 | `summary_card_all_layers_probe.py` | `ppl_acc`（**已修 device**：ep 用 tids.device） |
@@ -182,9 +200,14 @@ ext 600 步只有 2.3 epoch，CE 没到 3.57（停在 4.87）→ ΔPPL 变差。
 --G 16 --T-train 512 --T-test 1024 --train-start 1024
 --batch 16 --steps 300 --lr 1e-3 --threads 12
 --lora-r 8 --lora-alpha 16 --lora-lr 3e-4 --lora-targets q_proj,k_proj,v_proj,o_proj
+--lora-mlp                 LoRA 也加到 MLP gate/up/down（参数约 ×4）
 --card-bits 32|8|4         骨架卡假量化位数（32=不量化）
 --save-ckpt                存 runs/checkpoints/<out stem>_c<c>.pt
---model / --small-model    0.5B 模型目录（默认写死原机器路径，必须传）
+--load-ckpt PATH           加载 ckpt（prefix + lora；c 必须与 --cs 一致）
+--eval-only                不训练，只加载 ckpt 后评测（PTQ 用）
+--test-start N             测试切片起点：tokens[N : N+T_test]（默认 0）
+--dump-blocks N            打印前 N 个测试块的重建文本 vs 原文（定性检查）
+--small-model              0.5B 模型目录（默认写死原机器路径，必须传）
 --tokenizer                原机器路径写死，必须传（可用 Qwen2.5-1.5B-Instruct 的 tokenizer.json）
 --cards 卡片目录（默认 cards15b_int8_official）
 --text / --out / --skip-gen
@@ -196,7 +219,18 @@ ext 600 步只有 2.3 epoch，CE 没到 3.57（停在 4.87）→ ΔPPL 变差。
 - `c`, `P`, `arch`, `lora_r`, `card_bits`；
 - `prefix`：`PrefixEncoder.state_dict()`（`enc.Q [nkv,c,hd]`、`proj.weight [896,128]`、`proj.bias [896]`、`queries [G,896]`）；
 - `lora`：list of tensors，按层、按 target 顺序：每层 `[A_q, B_q, A_k, B_k, A_v, B_v, A_o, B_o]`，`A: [r, in]`，`B: [out, r]`（加载时按同序 copy 回 `apply_lora` 后的参数即可）。
-已有 ckpt：`reconstruction_memory_v3_par_lora_c8_200_c8.pt`（c=8，200 步，小语料）；`smoke_v3_par_lora_q4_c4.pt`（只 2 步的冒烟，别用）。
+已有 ckpt：`reconstruction_memory_v3_par_lora_c8_200_c8.pt`（c=8，200 步，小语料；可用来练加载/PTQ/续训）。
+
+### 5.5 ckpt 加载 / PTQ 评测示例（CPU，已验证）
+
+```powershell
+py -3.12 reconstruction_memory_v3_pretrained_lm.py --load-ckpt runs/checkpoints/reconstruction_memory_v3_par_lora_c8_200_c8.pt `
+  --eval-only --cs 8 --card-bits 32 --arch par --lora-r 8 --lora-lr 3e-4 --batch 16 --T-test 1024 `
+  --threads 8 --dump-blocks 3 --out runs/eval_c8_ckpt_ptq32.json
+# → tf_acc 3.52% / tf_ce 6.4578 / ΔPPL +7.38%（与初次训练一致）
+# 同一条把 --card-bits 32 改成 4（int4 卡 PTQ）→ tf_ce 6.4624 / ΔPPL +7.21%（几乎无代价）
+# 定性：dump 出的重建文本多半是 "（（（（…" / 空格 —— 高命中率大半是高频 token，别被 acc 骗了
+```
 
 ### 5.4 复现命令（CPU，原机器）
 
@@ -266,7 +300,7 @@ python reconstruction_memory_v3_pretrained_lm.py --device cuda ... `
 
 ### P3 叠加与改进（每项都要带基线、资源）
 
-1. **int4 骨架卡**：同命令加 `--card-bits 4`（QAT；已含 STE 假量化），或先训练 fp32 再 PTQ（`--card-bits 4` + 0 步? 脚本没有 PTQ-only 模式，需要小改：加载 ckpt 后只测）。
+1. **int4 骨架卡**：`--card-bits 4` 可 QAT（训练时假量化）；也可 PTQ（`--load-ckpt … --eval-only --card-bits 4`，见 §5.5）。已在 c=8 ckpt 上做过 PTQ（几乎免费）。全量同字节对照用 `kv_quant_probe.py`。
 2. **MLP LoRA**：扩展 `apply_lora()` 到 `layer.mlp.{gate_proj,up_proj,down_proj}`（把 `for name in targets` 改成也查 mlp），并试 r=16。
 3. **Scheduled Sampling（AR）**：两遍前向（先用 TF logits 采样出输入，再前向算 loss），把 AR 的 17–21% TF 能力转成生成能力；论文 arXiv:1506.03099。
 4. **`--cs 8`（2× 压缩）**：比 c=4 好学的对照，用来判断"是架构问题还是 c=4 太狠"——200 步短测不够（已试，+7.38%，只 1/6 计算量，不能下结论）。

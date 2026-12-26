@@ -56,17 +56,25 @@ class LoRALinear(nn.Module):
         return y + self.scale * (h @ self.B.T)
 
 
-def apply_lora(lm, r=8, alpha=16.0, targets=("q_proj", "k_proj", "v_proj", "o_proj")):
-    """把 lm.model.layers[*].self_attn 的 q/k/v/o 线性层替换成 LoRA 版，返回可训参数列表。"""
+def apply_lora(lm, r=8, alpha=16.0, targets=("q_proj", "k_proj", "v_proj", "o_proj"), mlp_targets=()):
+    """把 lm.model.layers[*] 的 attention（及可选 MLP）线性层替换成 LoRA 版，返回可训参数列表。
+    顺序：每层先 attention targets（q,k,v,o），后 mlp_targets（gate,up,down）——save/load ckpt 依赖这个顺序。"""
     params = []
     for layer in lm.model.layers:
-        attn = layer.self_attn
         for name in targets:
-            if not hasattr(attn, name):
+            mod = getattr(layer.self_attn, name, None)
+            if mod is None:
                 continue
-            mod = LoRALinear(getattr(attn, name), r, alpha)
-            setattr(attn, name, mod)
-            params += [mod.A, mod.B]
+            wrapped = LoRALinear(mod, r, alpha)
+            setattr(layer.self_attn, name, wrapped)
+            params += [wrapped.A, wrapped.B]
+        for name in mlp_targets:
+            mod = getattr(layer.mlp, name, None)
+            if mod is None:
+                continue
+            wrapped = LoRALinear(mod, r, alpha)
+            setattr(layer.mlp, name, wrapped)
+            params += [wrapped.A, wrapped.B]
     return params
 
 
@@ -124,6 +132,11 @@ def main():
     ap.add_argument("--lora-alpha", type=float, default=16.0)
     ap.add_argument("--lora-lr", type=float, default=3e-4)
     ap.add_argument("--lora-targets", default="q_proj,k_proj,v_proj,o_proj")
+    ap.add_argument("--lora-mlp", action="store_true", help="LoRA 也加到 MLP gate/up/down（参数约 ×4）")
+    ap.add_argument("--load-ckpt", default="", help="加载 PrefixEncoder/LoRA 权重（配合 --eval-only 做 PTQ 评测）")
+    ap.add_argument("--eval-only", action="store_true", help="不训练，只加载 --load-ckpt 后评测")
+    ap.add_argument("--test-start", type=int, default=0, help="测试切片起点：tokens[test_start : test_start+T_test]")
+    ap.add_argument("--dump-blocks", type=int, default=0, help="打印前 N 个测试块的重建文本 vs 原文（定性检查）")
     ap.add_argument("--card-bits", type=int, default=32, help="骨架卡假量化位数（32=不量化，8/4=QAT 可叠 int8/int4 存储）")
     ap.add_argument("--save-ckpt", action="store_true", help="每 c 训练完保存 PrefixEncoder/LoRA 权重")
     ap.add_argument("--out", default="runs/reconstruction_memory_v3_pretrained.json")
@@ -139,7 +152,7 @@ def main():
     vocab = sorted(set(ids))
     Vc = len(vocab)
     G = args.G
-    te_ids = torch.tensor(ids[:args.T_test], dtype=torch.long, device=dev)
+    te_ids = torch.tensor(ids[args.test_start: args.test_start + args.T_test], dtype=torch.long, device=dev)
     cards = Cards(args.cards, device=args.device, dtype=torch.float32)
     nkv, nh, hd, D = cards.nkv, cards.nh, cards.hd, cards.D
     w0 = cards.layer(0)
@@ -196,11 +209,12 @@ def main():
     lora_params = []
     if args.lora_r > 0:
         tgt = tuple(x.strip() for x in args.lora_targets.split(",") if x.strip())
-        lora_params = apply_lora(lm, args.lora_r, args.lora_alpha, tgt)
+        mtgt = ("gate_proj", "up_proj", "down_proj") if args.lora_mlp else ()
+        lora_params = apply_lora(lm, args.lora_r, args.lora_alpha, tgt, mtgt)
         lm.to(dev)                                         # LoRA 新参数移到设备
         lora_init = [p.detach().clone() for p in lora_params]
         lora_n = sum(p.numel() for p in lora_params)
-        print(f"[lm] LoRA r={args.lora_r} alpha={args.lora_alpha} targets={tgt} params={lora_n}", flush=True)
+        print(f"[lm] LoRA r={args.lora_r} alpha={args.lora_alpha} targets={tgt} mlp={mtgt} params={lora_n}", flush=True)
     else:
         lora_n = 0
     print(f"[lm] loaded: d={d_model} params={n_params_lm/1e6:.1f}M vocab_sub={Vc} lora={args.lora_r}>0 -> {lora_n}", flush=True)
@@ -224,8 +238,21 @@ def main():
         total_trainable = params_n + lora_n
         print(f"\n[c={c}] P={P} trainable_params={total_trainable} (prefix={params_n} lora={lora_n})", flush=True)
 
+        if args.load_ckpt:
+            ck = torch.load(args.load_ckpt, map_location="cpu", weights_only=True)
+            if int(ck.get("c", c)) != c:
+                raise SystemExit(f"ckpt c={ck.get('c')} != --cs {c}")
+            incompat = penc.load_state_dict(ck["prefix"], strict=True)
+            if lora_params and ck.get("lora"):
+                with torch.no_grad():
+                    for p, t in zip(lora_params, ck["lora"]):
+                        p.copy_(t.to(dev))
+            elif args.lora_r > 0 and not ck.get("lora"):
+                print("[ckpt] WARN: ckpt has no lora tensors", flush=True)
+            print(f"[ckpt] loaded {args.load_ckpt}", flush=True)
+
         t1 = time.perf_counter()
-        for step in range(args.steps):
+        for step in range(0 if args.eval_only else args.steps):
             idx = torch.randint(0, nblocks, (args.batch,), device=dev)
             kb, vb, tg = KB[idx], VB[idx], TG[idx]
             tgt_loc = TG_loc[idx]                                      # [B,G] 受限词表下标
@@ -317,6 +344,12 @@ def main():
                 tok_acc = (gen_loc == tg_te_loc).float().mean().item()
                 gen_s = time.perf_counter() - t2
                 print(f"[c={c}] greedy token acc = {tok_acc:.3f} gen={gen_s:.1f}s", flush=True)
+                if args.dump_blocks > 0:
+                    for bi in range(min(args.dump_blocks, nte)):
+                        gids = tg_te[bi].tolist()
+                        rids = [vocab[j] for j in gen_loc[bi].tolist()]
+                        print(f"[dump {bi}] GOLD: {tok.decode(gids)!r}", flush=True)
+                        print(f"[dump {bi}] RECO: {tok.decode(rids)!r}", flush=True)
                 gen_global = vocab_t[gen_loc.reshape(-1)]
                 _, khat, vhat = l0_kv(cards, w0, gen_global)
                 t3 = time.perf_counter()
