@@ -86,7 +86,7 @@ def main():
     run("full", None)
 
     # 不设预算（所有历史精确卡可检索）——检索本身的上限
-    run(f"acn_topk{topks[0]}_M{n}", MemConfig(block=1, recent=args.recent, top_k=topks[0],
+    run(f"acn_topk{topks[0]}_Mfull", MemConfig(block=1, recent=args.recent, top_k=topks[0],
                                               exact_cards=True, sink=args.sink, max_cards=10**9,
                                               budget_window=True))
 

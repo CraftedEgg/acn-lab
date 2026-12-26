@@ -105,12 +105,12 @@ def recon_attn(q, k, v, mem: ReconMem, nkv, nh, G):
 
 @torch.no_grad()
 def forward_subset_recon(cards: Cards, tids: torch.Tensor, mem: ReconMem, G: int, layer: int):
-    """28 层前向；layer 层用重建式记忆 attention，其余精确 attention。"""
+    """28 层前向；layer 层用重建式记忆 attention，其余精确 attention。device 跟随 cards（CPU/CUDA 均可）。"""
     T = tids.shape[0]
     D = cards.D
     H = cards.embed[tids].unsqueeze(0)
-    pos = torch.arange(T)
-    causal = torch.triu(torch.ones(T, T, dtype=torch.bool), diagonal=1)
+    pos = torch.arange(T, device=H.device)
+    causal = torch.triu(torch.ones(T, T, dtype=torch.bool, device=H.device), diagonal=1)
     scale = 1.0 / math.sqrt(cards.hd)
     for l in range(cards.L):
         w = cards.layer(l)

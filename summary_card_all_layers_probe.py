@@ -105,7 +105,7 @@ def forward_compressed_all(cards: Cards, tids: torch.Tensor, encs, G: int, mean_
 
 def ppl_acc(logits, tids, W=16):
     T = tids.shape[0]
-    ep = torch.arange(W, T - 1)
+    ep = torch.arange(W, T - 1, device=tids.device)
     lg = logits[ep].float(); tgt = tids[ep + 1]
     nll = F.cross_entropy(lg, tgt).item()
     return float(torch.exp(torch.tensor(nll))), float((lg.argmax(-1) == tgt).float().mean()), ep

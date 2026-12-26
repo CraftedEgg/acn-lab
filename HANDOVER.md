@@ -1,3 +1,5 @@
+> 2026-12-26 更新：最新主攻线为**重建式记忆 v3（预训练 Qwen2.5-0.5B 当重建 LM）**，请看 **HANDOVER_RECON_V3.md**；本文是全局/旧版交接，仍有效。
+
 # ACN 研究交接文档（HANDOVER）
 
 > 更新：2026-12-26。对应 Gitee `craftedegg/acn-selector` 最新提交 **537ed0b**。
@@ -165,3 +167,4 @@
 - GitHub：`CraftedEgg/acn-lab`、`CraftedEgg/acn-artifacts`（Release v0.1.0）
 - 原始架构笔记：`docs/RECORD.md`
 - 所有结果：`acn-selector/runs/*.json`（建议先看 `summary_card_partial_scan.json`、`reconstruction_memory_v2_L0_c4_long.json`、`retrieval_reconstruction_L0.json`、`acn_longctx_budget_T2048.json`）
+

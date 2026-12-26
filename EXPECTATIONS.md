@@ -1,3 +1,14 @@
+> **2026-12-26 更新（重建式记忆 v3，最新，优先看 `HANDOVER_RECON_V3.md`）**
+>
+> 本文件是上一位接手者写的 GPU 期望/任务清单，仍然有效；但当前主攻线已更新为**重建式记忆 v3：用预训练 Qwen2.5-0.5B 当重建 LM**（`acn-selector/reconstruction_memory_v3_pretrained_lm.py`，支持 `--device cuda`、`--arch par|ar`、`--lora-r`、`--card-bits`、`--save-ckpt`）。
+> 当前最好 **ΔPPL +2.28%**（c=4，4× 压缩；LoRA r8，600 步，12.9k 语料）；"可用"目标 **≤ +1.0%**（叠 int4 骨架卡后 ~1KB/块 = 8× vs int8 全量）。
+> 接手优先级：
+> 1. P0 环境 + 基线复现（原文不变）；
+> 2. v3 冒烟 → **3000 步 + `data/corpus_ext.txt`**（见 `HANDOVER_RECON_V3.md` §6 P1–P2），看 held-out CE 与 ΔPPL；
+> 3. 叠 int4 骨架卡（`--card-bits 4`）核对总字节账；
+> 4. 再考虑 MLP LoRA、scheduled sampling、扩语料到 10M token。
+> 旧 P1（v2 token LM / 检索+按需重建）作为后备路线保留。
+
 # ACN GPU 接手期望与任务清单（EXPECTATIONS）
 
 > 给接手同学（RTX 5060）和你的 Agent。配合 `HANDOVER.md` 阅读。
@@ -77,3 +88,4 @@
 **P0 基线复现 → P1 扩语料重建（最关键）→ P2 全层检索+重建 → P3 serving 接入 → P4 端到端（可选）**。
 
 时间盒：P0 半天；P1 2–4 天；P2 2–3 天；P3 1 天。每完成一个阶段发一次结果表（含基线与资源）。
+

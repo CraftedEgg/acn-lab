@@ -1,0 +1,11 @@
+# GPU machine: PyTorch CUDA 12.8+ build is required for RTX 5060 (Blackwell, sm_120);
+#   RTX 4060 also works with the cu128 wheel.
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+torch>=2.7
+transformers>=4.44
+numpy
+tokenizers==0.19.1
+psutil
+requests
+safetensors
+modelscope
