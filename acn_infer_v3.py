@@ -60,9 +60,28 @@ class Cards:
             return _deq(arr, scales, key, self.dtype).to(self.device)
         return torch.from_numpy(np.ascontiguousarray(arr)).to(self.dtype).to(self.device)
 
+    def preload_int8(self):
+        """把所有层的 int8 原始数组读进内存（约 1.25GB），之后每层现反量化，省去每 token 的磁盘读取。"""
+        self._raw = []
+        for i in range(self.L):
+            z = np.load(self.path / f"L{i:02d}.npz")
+            self._raw.append({k: z[k] for k in z.files})
+
     def layer(self, i):
         if i in self._cache:
             return self._cache[i]
+        raw = getattr(self, "_raw", None)
+        if raw is not None:
+            z = raw[i]
+            keys = list(z.keys())
+            scales = {k: z[k] for k in keys if k.endswith("_scale")}
+            out = {}
+            for k in keys:
+                if k.endswith("_scale"):
+                    continue
+                out[k] = _deq(z[k], scales, k, self.dtype).to(self.device)
+            self._cache[i] = out
+            return out
         z = np.load(self.path / f"L{i:02d}.npz")
         scales = {k: z[k] for k in z.files if k.endswith("_scale")}
         out = {}

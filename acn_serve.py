@@ -244,17 +244,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
+            self.send_header("Connection", "close")
             self.end_headers()
+            self.close_connection = True
+
             def send_chunk(obj):
-                self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
+                data = ("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8")
+                self.wfile.write(data)
                 self.wfile.flush()
-            send_chunk({"id": cid, "object": "chat.completion.chunk", "created": created,
-                        "model": MODEL_NAME, "choices": [{"index": 0, "delta": {"role": "assistant"},
-                                                          "finish_reason": None}]})
+
+            gen = ENGINE.generate(messages, max_tokens, temperature, top_p, top_k)
             finish_info = None
             try:
-                for kind, payload in ENGINE.generate(messages, max_tokens, temperature, top_p, top_k):
+                send_chunk({"id": cid, "object": "chat.completion.chunk", "created": created,
+                            "model": MODEL_NAME, "choices": [{"index": 0, "delta": {"role": "assistant"},
+                                                              "finish_reason": None}]})
+                for kind, payload in gen:
                     if kind == "text":
                         send_chunk({"id": cid, "object": "chat.completion.chunk", "created": created,
                                     "model": MODEL_NAME, "choices": [{"index": 0, "delta": {"content": payload},
@@ -271,10 +276,21 @@ class Handler(BaseHTTPRequestHandler):
                             "model": MODEL_NAME, "choices": [], "usage": usage})
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # 客户端主动断开（例如点了停止）：关闭生成器以尽快释放锁
+                pass
             except Exception as exc:
-                send_chunk({"error": {"message": str(exc), "type": "server_error"}})
-                self.wfile.write(b"data: [DONE]\n\n")
-                self.wfile.flush()
+                try:
+                    send_chunk({"error": {"message": str(exc), "type": "server_error"}})
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                except Exception:
+                    pass
+            finally:
+                try:
+                    gen.close()
+                except Exception:
+                    pass
         else:
             parts = []
             finish_info = None
@@ -310,6 +326,7 @@ def main():
     ap.add_argument("--max-new", type=int, default=512)
     ap.add_argument("--attn-f", type=float, default=1.0)
     ap.add_argument("--cache-layers", action="store_true")
+    ap.add_argument("--cache-int8", action="store_true", help="把所有层 int8 原始数组放内存（约 1.25GB），省磁盘读取")
     ap.add_argument("--threads", type=int, default=12)
     args = ap.parse_args()
     global MODEL_NAME, ENGINE
@@ -318,6 +335,9 @@ def main():
     print(f"[acn-serve] loading cards from {args.cards} ...", flush=True)
     t0 = time.time()
     cards = Cards(args.cards, device="cpu")
+    if args.cache_int8:
+        print("[acn-serve] preloading int8 layers into RAM ...", flush=True)
+        cards.preload_int8()
     tok = Tokenizer.from_file(args.tokenizer)
     ENGINE = Engine(cards, tok, max_context=args.max_context, max_new=args.max_new,
                     attn_f=args.attn_f, cache_layers=args.cache_layers)
