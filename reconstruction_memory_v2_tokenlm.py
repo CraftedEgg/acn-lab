@@ -149,6 +149,7 @@ def main():
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--wd", type=float, default=0.0, help="AdamW weight decay")
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="runs/reconstruction_memory_v2_L0.json")
@@ -218,7 +219,7 @@ def main():
         model = TokenMem(nkv, c, G, hd, V, d=args.d, nheads=args.nheads, nlayers=args.nlayers, dropout=args.dropout,
                          parallel=(args.arch == "par"))
         params_n = sum(p.numel() for p in model.parameters())
-        opt = torch.optim.Adam(model.parameters(), lr=args.lr)
+        opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.wd)
         t1 = time.perf_counter(); losses = []; accs = []
         for step in range(args.steps):
             idx = torch.randint(0, nblocks, (args.batch,), generator=gen)
