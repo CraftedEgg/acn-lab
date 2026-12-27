@@ -29,7 +29,7 @@ def main():
     tok = Tokenizer.from_file(args.tokenizer)
     ids = tok.encode(Path(args.text).read_text(encoding="utf-8")).ids
     tids = torch.tensor(ids[:args.T], dtype=torch.long, device=args.device)
-    cards = Cards(args.cards, device=args.device)
+    cards = Cards(args.cards, device=args.device, dtype=torch.float32)
     t0 = time.perf_counter()
     with torch.no_grad():
         lg = forward(tids, cards, None, 1.0, 1.0)

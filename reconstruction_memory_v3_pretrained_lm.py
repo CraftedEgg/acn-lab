@@ -19,7 +19,7 @@ v3 换成一个预训练好的小模型（Qwen2.5-0.5B，权重冻结），只�
 """
 from __future__ import annotations
 
-import argparse, json, math, time
+import argparse, json, math, os, sys, time
 from pathlib import Path
 
 import torch
@@ -110,6 +110,45 @@ def fake_quant_lastdim(x, bits):
     return x + (y - x).detach()
 
 
+def mem_avail_mb():
+    """返回 (可用物理内存MB, 可用提交内存MB)，供训练循环里的内存守护使用。"""
+    if sys.platform == "win32":
+        import ctypes
+        class _MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        st = _MS(); st.dwLength = ctypes.sizeof(_MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+        return st.ullAvailPhys / 1048576.0, st.ullAvailPageFile / 1048576.0
+    import psutil
+    vm = psutil.virtual_memory()
+    return vm.available / 1048576.0, vm.available / 1048576.0
+
+
+def _atomic_write_json(path, obj):
+    """原子写 JSON（先写 .tmp 再 os.replace），避免控制面板读到半个文件。"""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(p.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def _read_ctl(path):
+    """读取控制文件；不存在或损坏时返回空 dict（静默忽略，不中断训练）。"""
+    if not path:
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cards", default="cards15b_int8_official")
@@ -139,6 +178,18 @@ def main():
     ap.add_argument("--dump-blocks", type=int, default=0, help="打印前 N 个测试块的重建文本 vs 原文（定性检查）")
     ap.add_argument("--card-bits", type=int, default=32, help="骨架卡假量化位数（32=不量化，8/4=QAT 可叠 int8/int4 存储）")
     ap.add_argument("--save-ckpt", action="store_true", help="每 c 训练完保存 PrefixEncoder/LoRA 权重")
+    ap.add_argument("--min-free-mb", type=int, default=0, help="内存守护阈值(MB)：可用物理/提交内存低于它时自动把 micro-batch 减半、梯度累积保持等效 batch；0=关闭")
+    ap.add_argument("--max-rss-mb", type=int, default=0, help="内存上限(MB)：进程 RSS 超过它时自动把 micro-batch 减半；0=关闭")
+    ap.add_argument("--save-every", type=int, default=0, help="每 N 步存一次 checkpoint（需 --save-ckpt；0=仅结束时）")
+    ap.add_argument("--keep-ckpts", type=int, default=3, help="--save-every 产生的历史快照最多保留几个")
+    ap.add_argument("--resume", default="", help="从含 optimizer/step/rng 的 checkpoint 继续训练")
+    ap.add_argument("--ctl-file", default="", help="工作台控制文件(JSON)，每步读取：threads/cpu_affinity_count/max_rss_mb/min_free_mb/pause/stop/resume_early_token/early_*")
+    ap.add_argument("--status-file", default="", help="工作台状态文件(JSON)，每步写入")
+    ap.add_argument("--metrics-file", default="", help="逐 step 指标 jsonl 输出路径")
+    ap.add_argument("--early-stop", action="store_true", help="启用 CE 恶化自动暂停")
+    ap.add_argument("--early-pct", type=float, default=0.15, help="CE 滑动均值高于历史最优多少比例算恶化")
+    ap.add_argument("--early-win", type=int, default=50, help="CE 滑动窗口步数")
+    ap.add_argument("--early-patience", type=int, default=3, help="连续多少次检查恶化后暂停")
     ap.add_argument("--out", default="runs/reconstruction_memory_v3_pretrained.json")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
@@ -251,44 +302,275 @@ def main():
                 print("[ckpt] WARN: ckpt has no lora tensors", flush=True)
             print(f"[ckpt] loaded {args.load_ckpt}", flush=True)
 
-        t1 = time.perf_counter()
-        for step in range(0 if args.eval_only else args.steps):
-            idx = torch.randint(0, nblocks, (args.batch,), device=dev)
-            kb, vb, tg = KB[idx], VB[idx], TG[idx]
-            tgt_loc = TG_loc[idx]                                      # [B,G] 受限词表下标
-            prefix = penc(kb, vb)                                     # [B,P,d]
-            if args.arch == "par":
-                q = penc.queries.unsqueeze(0).expand(args.batch, G, -1)
-                inp = torch.cat([prefix, q], dim=1)                    # [B,P+G,d]
-                out = lm.model(inputs_embeds=inp, use_cache=False)
-                h = out.last_hidden_state[:, P:P + G, :]               # [B,G,d]
-            else:
-                t_in = tg[:, :-1]                                      # [B,G-1] 真 token id
-                emb = emb_layer(t_in)                                  # [B,G-1,d]
-                inp = torch.cat([prefix, emb], dim=1)                  # [B,P+G-1,d]
-                out = lm.model(inputs_embeds=inp, use_cache=False)
-                h = out.last_hidden_state[:, P - 1:P + G - 1, :]       # [B,G,d]
-            logits = h @ W_sub.T                                       # [B,G,Vc]
-            loss = F.cross_entropy(logits.reshape(-1, Vc), tgt_loc.reshape(-1))
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            opt.step()
-            if step % 25 == 0 or step == args.steps - 1:
+        # ---- 续训：从含 optimizer/step/rng 的 checkpoint 继续
+        start_step = 0
+        resume_elapsed = 0.0
+        if args.resume:
+            ck = torch.load(args.resume, map_location="cpu", weights_only=False)
+            if int(ck.get("c", c)) != c:
+                raise SystemExit(f"resume ckpt c={ck.get('c')} != --cs {c}")
+            penc.load_state_dict(ck["prefix"], strict=True)
+            if lora_params and ck.get("lora"):
                 with torch.no_grad():
-                    acc = (logits.argmax(-1) == tgt_loc).float().mean().item()
-                print(f"  [c={c} step {step}] ce={loss.item():.4f} tf_acc={acc:.3f} elapsed={time.perf_counter()-t1:.1f}s", flush=True)
-        train_s = time.perf_counter() - t1
+                    for p, t in zip(lora_params, ck["lora"]):
+                        p.copy_(t.to(dev))
+            if ck.get("opt"):
+                opt.load_state_dict(ck["opt"])
+            if ck.get("rng") is not None:
+                try:
+                    rng = ck["rng"]
+                    torch.set_rng_state(rng.cpu().to(torch.uint8) if torch.is_tensor(rng) else rng)
+                except Exception as e:
+                    print("[resume] WARN rng restore failed:", e, flush=True)
+            start_step = int(ck.get("step", 0))
+            resume_elapsed = float(ck.get("train_elapsed", 0.0))
+            print(f"[resume] {args.resume} step={start_step} elapsed={resume_elapsed:.0f}s", flush=True)
 
-        if args.save_ckpt:
-            ckdir = Path(args.out).parent / "checkpoints"
+        t1 = time.perf_counter()
+        clock_base = resume_elapsed
+        seg_start = t1
+
+        def elapsed_now():
+            return clock_base + (time.perf_counter() - seg_start)
+
+        ctl_path = args.ctl_file
+        status_path = Path(args.status_file) if args.status_file else None
+        metrics_path = Path(args.metrics_file) if args.metrics_file else None
+        if metrics_path:
+            metrics_path.parent.mkdir(parents=True, exist_ok=True)
+        ckdir = Path(args.out).parent / "checkpoints"
+
+        st = {"state": "running", "c": c, "completed": start_step, "steps": args.steps,
+              "batch": args.batch, "arch": args.arch, "lora_mlp": bool(args.lora_mlp),
+              "pid": os.getpid()}
+
+        def write_status():
+            if status_path is None:
+                return
+            st["updated"] = time.time()
+            _atomic_write_json(status_path, st)
+
+        def save_state(completed, tag=""):
             ckdir.mkdir(parents=True, exist_ok=True)
             ck = {"c": c, "P": P, "arch": args.arch, "lora_r": args.lora_r,
-                  "card_bits": args.card_bits, "prefix": penc.state_dict()}
+                  "card_bits": args.card_bits, "prefix": penc.state_dict(),
+                  "step": int(completed), "train_elapsed": float(elapsed_now()),
+                  "rng": torch.get_rng_state(), "opt": opt.state_dict()}
             if lora_params:
-                ck["lora"] = [p.detach().clone() for p in lora_params]
-            ckpath = ckdir / (Path(args.out).stem + f"_c{c}.pt")
-            torch.save(ck, ckpath)
-            print(f"[ckpt] saved {ckpath}", flush=True)
+                ck["lora"] = [p.detach().cpu().clone() for p in lora_params]
+            latest = ckdir / (Path(args.out).stem + f"_c{c}.pt")
+            torch.save(ck, latest)
+            if tag:
+                snap = ckdir / (Path(args.out).stem + f"_c{c}_{tag}.pt")
+                torch.save(ck, snap)
+                if args.keep_ckpts > 0:
+                    snaps = sorted(ckdir.glob(Path(args.out).stem + f"_c{c}_*.pt"))
+                    for old in snaps[:-args.keep_ckpts]:
+                        try:
+                            old.unlink()
+                        except Exception:
+                            pass
+            print(f"[ckpt] saved {latest} completed={completed}" + (f" tag={tag}" if tag else ""), flush=True)
+            return latest
+
+        def wait_while(cond, new_state):
+            """暂停等待：每秒读一次控制文件；返回 'resume' 或 'stop'。等待期间不计入耗时。"""
+            nonlocal clock_base, seg_start
+            clock_base = clock_base + (time.perf_counter() - seg_start)
+            st["state"] = new_state
+            st["active_s"] = clock_base
+            write_status()
+            while True:
+                time.sleep(1.0)
+                c2 = _read_ctl(ctl_path)
+                if c2.get("stop"):
+                    return "stop"
+                if not cond(c2):
+                    seg_start = time.perf_counter()
+                    return "resume"
+
+        es = {"enabled": bool(args.early_stop), "pct": args.early_pct,
+              "win": max(5, args.early_win), "patience": max(1, args.early_patience)}
+        ce_hist = []
+        best_ce = None
+        bad_checks = 0
+        stop_now = False
+        if not args.eval_only:
+            micro = args.batch
+            completed = start_step
+            session_start_elapsed = elapsed_now()
+            write_status()
+            for step in range(start_step, args.steps):
+                ctl = _read_ctl(ctl_path)
+                if ctl:
+                    if ctl.get("threads"):
+                        nt = max(1, int(ctl["threads"]))
+                        if nt != torch.get_num_threads():
+                            torch.set_num_threads(nt)
+                            print(f"[ctl] torch threads -> {nt}", flush=True)
+                    if "cpu_affinity_count" in ctl:
+                        try:
+                            import psutil as _ps
+                            n = int(ctl.get("cpu_affinity_count") or 0)
+                            allc = list(range(_ps.cpu_count() or 1))
+                            want = allc[:max(1, min(n, len(allc)))] if n > 0 else allc
+                            pcur = _ps.Process().cpu_affinity()
+                            if sorted(pcur) != want:
+                                _ps.Process().cpu_affinity(want)
+                                print(f"[ctl] cpu affinity -> {len(want)} cores", flush=True)
+                        except Exception as e:
+                            print("[ctl] affinity err:", e, flush=True)
+                    if "max_rss_mb" in ctl:
+                        args.max_rss_mb = int(ctl.get("max_rss_mb") or 0)
+                    if "min_free_mb" in ctl:
+                        args.min_free_mb = int(ctl.get("min_free_mb") or 0)
+                    if "early_stop_enabled" in ctl:
+                        es["enabled"] = bool(ctl.get("early_stop_enabled"))
+                    if "early_pct" in ctl:
+                        es["pct"] = float(ctl.get("early_pct"))
+                    if "early_win" in ctl:
+                        es["win"] = max(5, int(ctl.get("early_win")))
+                    if "early_patience" in ctl:
+                        es["patience"] = max(1, int(ctl.get("early_patience")))
+                if ctl.get("stop"):
+                    save_state(step, tag=f"{step:06d}")
+                    st["state"] = "stopped"
+                    write_status()
+                    print(f"[ctl] stop requested at completed={step}", flush=True)
+                    stop_now = True
+                    break
+                if ctl.get("pause"):
+                    save_state(step, tag=f"{step:06d}")
+                    print(f"[ctl] paused at completed={step}", flush=True)
+                    r = wait_while(lambda x: bool(x.get("pause")), "paused")
+                    if r == "stop":
+                        st["state"] = "stopped"
+                        write_status()
+                        print("[ctl] stop while paused", flush=True)
+                        stop_now = True
+                        break
+                    print("[ctl] resumed", flush=True)
+                    st["state"] = "running"
+                    write_status()
+
+                # ---- 内存守护：每步开始前测一次，按阈值缩/放 micro-batch
+                rss_mb = proc.memory_info().rss / 1e6
+                mem_phys = mem_commit = None
+                if args.min_free_mb > 0 or args.max_rss_mb > 0:
+                    mem_phys, mem_commit = mem_avail_mb()
+                need_shrink = None
+                if args.max_rss_mb > 0 and rss_mb > args.max_rss_mb and micro > 1:
+                    need_shrink = f"rss={rss_mb:.0f}>{args.max_rss_mb}"
+                if args.min_free_mb > 0 and min(mem_phys, mem_commit) < args.min_free_mb and micro > 1:
+                    need_shrink = f"free phys={mem_phys:.0f} commit={mem_commit:.0f}<{args.min_free_mb}"
+                if need_shrink:
+                    micro = max(1, micro // 2)
+                    import gc; gc.collect()
+                    print(f"  [mem-guard] {need_shrink} -> micro_batch={micro} (effective {args.batch})", flush=True)
+                elif (micro < args.batch and args.min_free_mb > 0
+                      and min(mem_phys, mem_commit) > args.min_free_mb + 800
+                      and (args.max_rss_mb <= 0 or rss_mb < args.max_rss_mb - 300)):
+                    micro = min(args.batch, micro * 2)
+                    print(f"  [mem-guard] rss={rss_mb:.0f}MB -> micro_batch={micro}", flush=True)
+
+                idx = torch.randint(0, nblocks, (args.batch,), device=dev)
+                kb, vb, tg = KB[idx], VB[idx], TG[idx]
+                tgt_loc = TG_loc[idx]                                  # [B,G] 受限词表下标
+                opt.zero_grad(set_to_none=True)
+                ce_sum = 0.0; corr = 0; n_tok = 0
+                for ci in range(0, args.batch, micro):
+                    ce = min(micro, args.batch - ci)
+                    kb_c, vb_c, tg_c, tgt_c = kb[ci:ci + ce], vb[ci:ci + ce], tg[ci:ci + ce], tgt_loc[ci:ci + ce]
+                    prefix = penc(kb_c, vb_c)                          # [ce,P,d]
+                    if args.arch == "par":
+                        q = penc.queries.unsqueeze(0).expand(ce, G, -1)
+                        inp = torch.cat([prefix, q], dim=1)            # [ce,P+G,d]
+                        out = lm.model(inputs_embeds=inp, use_cache=False)
+                        h = out.last_hidden_state[:, P:P + G, :]       # [ce,G,d]
+                    else:
+                        t_in = tg_c[:, :-1]                            # [ce,G-1] 真 token id
+                        emb = emb_layer(t_in)                          # [ce,G-1,d]
+                        inp = torch.cat([prefix, emb], dim=1)          # [ce,P+G-1,d]
+                        out = lm.model(inputs_embeds=inp, use_cache=False)
+                        h = out.last_hidden_state[:, P - 1:P + G - 1, :]  # [ce,G,d]
+                    logits = h @ W_sub.T                               # [ce,G,Vc]
+                    loss = F.cross_entropy(logits.reshape(-1, Vc), tgt_c.reshape(-1), reduction="sum") / (args.batch * G)
+                    loss.backward()
+                    ce_sum += loss.item()
+                    with torch.no_grad():
+                        corr += (logits.argmax(-1) == tgt_c).sum().item()
+                        n_tok += tgt_c.numel()
+                    del prefix, inp, out, h, logits, loss
+                opt.step()
+                completed = step + 1
+                acc_val = corr / max(1, n_tok)
+                if step % 25 == 0 or step == args.steps - 1:
+                    memtxt = f" avail={mem_phys:.0f}MB" if mem_phys is not None else ""
+                    print(f"  [c={c} step {step}] ce={ce_sum:.4f} tf_acc={acc_val:.3f}" + (f" micro={micro}" if micro != args.batch else "") + f"{memtxt} elapsed={time.perf_counter()-t1:.1f}s", flush=True)
+
+                active = elapsed_now()
+                rate = (active - session_start_elapsed) / max(1, completed - start_step)
+                st.update({"state": "running", "completed": completed, "step_last": step,
+                           "ce": ce_sum, "tf_acc": acc_val, "micro": micro, "rss_mb": rss_mb,
+                           "avail_phys_mb": mem_phys, "avail_commit_mb": mem_commit,
+                           "threads": torch.get_num_threads(), "active_s": active,
+                           "avg_s_per_step": rate,
+                           "eta_s": max(0.0, (args.steps - completed) * rate),
+                           "es_enabled": es["enabled"], "es_best": best_ce, "es_bad": bad_checks})
+                write_status()
+                if metrics_path:
+                    with open(metrics_path, "a", encoding="utf-8") as f:
+                        f.write(json.dumps({"step": completed, "ce": ce_sum, "tf_acc": acc_val,
+                                            "micro": micro, "rss_mb": rss_mb,
+                                            "avail_mb": (min(mem_phys, mem_commit) if mem_phys is not None else None),
+                                            "t": active}) + "\n")
+
+                # ---- 恶化自动暂停（CE 滑动均值高于历史最优 (1+pct) 连续 patience 次）
+                if es["enabled"]:
+                    ce_hist.append(ce_sum)
+                    keep = max(es["win"] * 4, 50)
+                    if len(ce_hist) > keep:
+                        del ce_hist[:len(ce_hist) - keep]
+                    if len(ce_hist) >= es["win"] and (completed % max(1, es["win"] // 2) == 0):
+                        cur = sum(ce_hist[-es["win"]:]) / es["win"]
+                        if best_ce is None or cur < best_ce:
+                            best_ce = cur; bad_checks = 0
+                        elif cur > best_ce * (1.0 + es["pct"]):
+                            bad_checks += 1
+                        else:
+                            bad_checks = 0
+                        st["es_best"] = best_ce; st["es_bad"] = bad_checks
+                        if bad_checks >= es["patience"]:
+                            save_state(completed, tag=f"{completed:06d}")
+                            tok = _read_ctl(ctl_path).get("early_resume_token", 0)
+                            st.update({"state": "paused_earlystop",
+                                       "es_cur": cur, "es_best": best_ce, "es_bad": bad_checks})
+                            print(f"[early-stop] window_ce={cur:.4f} best={best_ce:.4f} pct={es['pct']:.2f} bad={bad_checks} at completed={completed}; paused", flush=True)
+                            r = wait_while(lambda x: x.get("early_resume_token", 0) == tok, "paused_earlystop")
+                            if r == "stop":
+                                st["state"] = "stopped"
+                                write_status()
+                                print("[ctl] stop during early-stop pause", flush=True)
+                                stop_now = True
+                                break
+                            ce_hist = []; best_ce = None; bad_checks = 0
+                            st["state"] = "running"; st["es_best"] = None; st["es_bad"] = 0
+                            write_status()
+                            print("[early-stop] resumed; baseline reset to current level", flush=True)
+
+                # ---- 周期存档
+                if args.save_ckpt and args.save_every > 0 and completed % args.save_every == 0 and completed != args.steps:
+                    save_state(completed, tag=f"{completed:06d}")
+
+            train_s = time.perf_counter() - t1
+            if stop_now:
+                break
+            st.update({"state": "evaluating", "completed": args.steps})
+            write_status()
+            if args.save_ckpt:
+                save_state(args.steps, tag=f"{args.steps:06d}")
+        else:
+            train_s = 0.0
 
         # ---- teacher-forced 测试
         penc.eval()
@@ -366,6 +648,8 @@ def main():
                         "tf_acc": tf_acc, "tf_ce": tf_ce}
         res["results"].append(item)
         print("[result]", json.dumps(item, ensure_ascii=False), flush=True)
+        st.update({"state": "finished", "result": item})
+        write_status()
 
     peak = getattr(proc.memory_info(), "peak_wset", proc.memory_info().rss) / 1e6
     cpu = time.process_time() - c0

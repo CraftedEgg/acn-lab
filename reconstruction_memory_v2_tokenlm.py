@@ -41,7 +41,7 @@ def l0_kv(cards: Cards, w0: dict, tids: torch.Tensor):
     q = lin(x, w0["wq"], w0["bq"]).view(1, T, cards.nh, cards.hd).transpose(1, 2)
     k = lin(x, w0["wk"], w0["bk"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
     v = lin(x, w0["wv"], w0["bv"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
-    pos = torch.arange(T)
+    pos = torch.arange(T, device=tids.device)
     q, k = cards.rope(q, pos), cards.rope(k, pos)
     return q[0], k[0], v[0]
 
