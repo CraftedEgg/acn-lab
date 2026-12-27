@@ -180,6 +180,8 @@ def main():
     ap.add_argument("--save-ckpt", action="store_true", help="每 c 训练完保存 PrefixEncoder/LoRA 权重")
     ap.add_argument("--min-free-mb", type=int, default=0, help="内存守护阈值(MB)：可用物理/提交内存低于它时自动把 micro-batch 减半、梯度累积保持等效 batch；0=关闭")
     ap.add_argument("--max-rss-mb", type=int, default=0, help="内存上限(MB)：进程 RSS 超过它时自动把 micro-batch 减半；0=关闭")
+    ap.add_argument("--hard-min-free-mb", type=int, default=0, help="硬阈值(MB)：可用物理/提交内存低于它时存档并暂停，等内存恢复；0=关闭")
+    ap.add_argument("--hard-resume-mb", type=int, default=1000, help="硬阈值暂停后的恢复阈值(MB)")
     ap.add_argument("--save-every", type=int, default=0, help="每 N 步存一次 checkpoint（需 --save-ckpt；0=仅结束时）")
     ap.add_argument("--keep-ckpts", type=int, default=3, help="--save-every 产生的历史快照最多保留几个")
     ap.add_argument("--resume", default="", help="从含 optimizer/step/rng 的 checkpoint 继续训练")
@@ -359,10 +361,14 @@ def main():
             if lora_params:
                 ck["lora"] = [p.detach().cpu().clone() for p in lora_params]
             latest = ckdir / (Path(args.out).stem + f"_c{c}.pt")
-            torch.save(ck, latest)
+            tmp_latest = latest.with_suffix(latest.suffix + ".tmp")
+            torch.save(ck, tmp_latest)
+            os.replace(tmp_latest, latest)
             if tag:
                 snap = ckdir / (Path(args.out).stem + f"_c{c}_{tag}.pt")
-                torch.save(ck, snap)
+                tmp_snap = snap.with_suffix(snap.suffix + ".tmp")
+                torch.save(ck, tmp_snap)
+                os.replace(tmp_snap, snap)
                 if args.keep_ckpts > 0:
                     snaps = sorted(ckdir.glob(Path(args.out).stem + f"_c{c}_*.pt"))
                     for old in snaps[:-args.keep_ckpts]:
@@ -424,6 +430,10 @@ def main():
                         args.max_rss_mb = int(ctl.get("max_rss_mb") or 0)
                     if "min_free_mb" in ctl:
                         args.min_free_mb = int(ctl.get("min_free_mb") or 0)
+                    if "hard_min_free_mb" in ctl:
+                        args.hard_min_free_mb = int(ctl.get("hard_min_free_mb") or 0)
+                    if "hard_resume_mb" in ctl:
+                        args.hard_resume_mb = int(ctl.get("hard_resume_mb") or 1000)
                     if "early_stop_enabled" in ctl:
                         es["enabled"] = bool(ctl.get("early_stop_enabled"))
                     if "early_pct" in ctl:
@@ -456,8 +466,23 @@ def main():
                 # ---- 内存守护：每步开始前测一次，按阈值缩/放 micro-batch
                 rss_mb = proc.memory_info().rss / 1e6
                 mem_phys = mem_commit = None
-                if args.min_free_mb > 0 or args.max_rss_mb > 0:
+                if args.min_free_mb > 0 or args.max_rss_mb > 0 or args.hard_min_free_mb > 0:
                     mem_phys, mem_commit = mem_avail_mb()
+                if (args.hard_min_free_mb > 0 and mem_phys is not None
+                        and min(mem_phys, mem_commit) < args.hard_min_free_mb):
+                    save_state(completed, tag=f"{completed:06d}")
+                    print(f"[mem-pause] free phys={mem_phys:.0f} commit={mem_commit:.0f} < hard {args.hard_min_free_mb}; paused until >= {args.hard_resume_mb}", flush=True)
+                    r = wait_while(lambda x: min(mem_avail_mb()) < args.hard_resume_mb, "paused_mem")
+                    if r == "stop":
+                        st["state"] = "stopped"
+                        write_status()
+                        stop_now = True
+                        break
+                    mem_phys, mem_commit = mem_avail_mb()
+                    rss_mb = proc.memory_info().rss / 1e6
+                    print(f"[mem-pause] resumed: free phys={mem_phys:.0f} commit={mem_commit:.0f}", flush=True)
+                    st["state"] = "running"
+                    write_status()
                 need_shrink = None
                 if args.max_rss_mb > 0 and rss_mb > args.max_rss_mb and micro > 1:
                     need_shrink = f"rss={rss_mb:.0f}>{args.max_rss_mb}"

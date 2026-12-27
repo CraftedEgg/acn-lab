@@ -1,0 +1,135 @@
+[setup] cs=4 Vc=4868 G=16 steps=3000 batch=16 lr=0.001 device=cpu
+[data] 128 slices -> 4096 blocks ready 1.4s
+[full] PPL=18.7460 acc=0.4399 fwd=11.1s
+[lm] loading D:\Users\Administrator\Documents\deepseek-harness\default-workspace\runs\ms_cache\Qwen\Qwen2.5-0.5B ...
+[lm] LoRA r=8 alpha=16.0 targets=('q_proj', 'k_proj', 'v_proj', 'o_proj') mlp=() params=1081344
+[lm] loaded: d=896 params=494.0M vocab_sub=4868 lora=8>0 -> 1081344
+
+[c=4] P=16 trainable_params=1212288 (prefix=130944 lora=1081344)
+  [c=4 step 0] ce=12.3336 tf_acc=0.004 elapsed=2.5s
+  [c=4 step 25] ce=6.8825 tf_acc=0.016 elapsed=53.2s
+  [c=4 step 50] ce=6.6682 tf_acc=0.062 elapsed=104.0s
+  [c=4 step 75] ce=6.1675 tf_acc=0.047 elapsed=155.0s
+  [c=4 step 100] ce=6.1441 tf_acc=0.066 elapsed=205.5s
+  [c=4 step 125] ce=5.9215 tf_acc=0.121 elapsed=256.2s
+  [c=4 step 150] ce=5.5821 tf_acc=0.086 elapsed=306.7s
+  [c=4 step 175] ce=5.8066 tf_acc=0.059 elapsed=357.3s
+  [c=4 step 200] ce=6.4365 tf_acc=0.070 elapsed=407.9s
+  [c=4 step 225] ce=6.0849 tf_acc=0.062 elapsed=458.7s
+  [c=4 step 250] ce=5.7193 tf_acc=0.086 elapsed=509.5s
+  [c=4 step 275] ce=5.9474 tf_acc=0.090 elapsed=560.4s
+  [c=4 step 300] ce=5.6933 tf_acc=0.098 elapsed=610.7s
+  [c=4 step 325] ce=5.6815 tf_acc=0.121 elapsed=661.0s
+  [c=4 step 350] ce=5.1291 tf_acc=0.125 elapsed=711.7s
+  [c=4 step 375] ce=5.0553 tf_acc=0.105 elapsed=762.0s
+  [c=4 step 400] ce=5.8805 tf_acc=0.102 elapsed=812.2s
+  [c=4 step 425] ce=4.6371 tf_acc=0.125 elapsed=862.6s
+  [c=4 step 450] ce=5.4015 tf_acc=0.105 elapsed=912.9s
+  [c=4 step 475] ce=5.3255 tf_acc=0.098 elapsed=963.1s
+  [c=4 step 500] ce=5.2370 tf_acc=0.125 elapsed=1013.1s
+  [c=4 step 525] ce=5.1091 tf_acc=0.098 elapsed=1063.7s
+  [c=4 step 550] ce=5.3224 tf_acc=0.090 elapsed=1114.0s
+  [c=4 step 575] ce=5.1523 tf_acc=0.098 elapsed=1164.4s
+  [c=4 step 600] ce=5.0955 tf_acc=0.090 elapsed=1215.7s
+  [c=4 step 625] ce=4.6934 tf_acc=0.121 elapsed=1267.5s
+  [c=4 step 650] ce=4.8992 tf_acc=0.082 elapsed=1318.5s
+  [c=4 step 675] ce=4.5464 tf_acc=0.117 elapsed=1368.6s
+  [c=4 step 700] ce=5.0459 tf_acc=0.105 elapsed=1419.8s
+  [c=4 step 725] ce=4.8346 tf_acc=0.117 elapsed=1470.0s
+  [c=4 step 750] ce=4.5555 tf_acc=0.117 elapsed=1520.4s
+  [c=4 step 775] ce=4.5552 tf_acc=0.125 elapsed=1571.2s
+  [c=4 step 800] ce=4.6447 tf_acc=0.082 elapsed=1621.4s
+  [c=4 step 825] ce=4.4457 tf_acc=0.117 elapsed=1671.5s
+  [c=4 step 850] ce=4.3928 tf_acc=0.117 elapsed=1721.8s
+  [c=4 step 875] ce=4.2554 tf_acc=0.105 elapsed=1772.2s
+  [c=4 step 900] ce=4.9625 tf_acc=0.086 elapsed=1822.1s
+  [c=4 step 925] ce=4.1173 tf_acc=0.094 elapsed=1874.2s
+  [c=4 step 950] ce=4.4524 tf_acc=0.086 elapsed=1924.8s
+  [c=4 step 975] ce=4.6362 tf_acc=0.125 elapsed=1975.1s
+  [c=4 step 1000] ce=4.3129 tf_acc=0.102 elapsed=2025.0s
+  [c=4 step 1025] ce=4.4110 tf_acc=0.109 elapsed=2075.0s
+  [c=4 step 1050] ce=4.5194 tf_acc=0.137 elapsed=2125.0s
+  [c=4 step 1075] ce=4.2648 tf_acc=0.113 elapsed=2179.2s
+  [c=4 step 1100] ce=4.2581 tf_acc=0.098 elapsed=2233.1s
+  [c=4 step 1125] ce=4.0734 tf_acc=0.109 elapsed=2295.0s
+  [c=4 step 1150] ce=3.6841 tf_acc=0.121 elapsed=2349.3s
+  [c=4 step 1175] ce=3.8582 tf_acc=0.137 elapsed=2401.9s
+  [c=4 step 1200] ce=4.2642 tf_acc=0.098 elapsed=2456.0s
+  [c=4 step 1225] ce=4.2649 tf_acc=0.086 elapsed=2528.3s
+  [c=4 step 1250] ce=4.0345 tf_acc=0.121 elapsed=2604.2s
+  [c=4 step 1275] ce=4.4329 tf_acc=0.105 elapsed=2662.9s
+  [c=4 step 1300] ce=3.8139 tf_acc=0.137 elapsed=2725.1s
+  [c=4 step 1325] ce=4.2204 tf_acc=0.125 elapsed=2794.3s
+  [c=4 step 1350] ce=3.7517 tf_acc=0.117 elapsed=2861.7s
+  [c=4 step 1375] ce=4.0419 tf_acc=0.109 elapsed=2916.4s
+  [c=4 step 1400] ce=3.9895 tf_acc=0.102 elapsed=2974.8s
+  [c=4 step 1425] ce=3.7825 tf_acc=0.121 elapsed=3035.0s
+  [c=4 step 1450] ce=4.2408 tf_acc=0.090 elapsed=3110.8s
+  [c=4 step 1475] ce=3.8157 tf_acc=0.109 elapsed=3182.1s
+  [c=4 step 1500] ce=4.2566 tf_acc=0.090 elapsed=3251.9s
+  [c=4 step 1525] ce=4.2645 tf_acc=0.082 elapsed=3319.9s
+  [c=4 step 1550] ce=3.8278 tf_acc=0.102 elapsed=3390.5s
+  [c=4 step 1575] ce=3.6393 tf_acc=0.113 elapsed=3460.0s
+  [c=4 step 1600] ce=3.9617 tf_acc=0.098 elapsed=3528.7s
+  [c=4 step 1625] ce=4.0786 tf_acc=0.125 elapsed=3597.5s
+  [c=4 step 1650] ce=3.6111 tf_acc=0.145 elapsed=3666.9s
+  [c=4 step 1675] ce=3.7364 tf_acc=0.141 elapsed=3736.4s
+  [c=4 step 1700] ce=3.9029 tf_acc=0.090 elapsed=3806.0s
+  [c=4 step 1725] ce=3.8759 tf_acc=0.121 elapsed=3875.5s
+  [c=4 step 1750] ce=3.9366 tf_acc=0.125 elapsed=3945.4s
+  [c=4 step 1775] ce=4.1693 tf_acc=0.102 elapsed=4017.1s
+  [c=4 step 1800] ce=3.8730 tf_acc=0.133 elapsed=4088.6s
+  [c=4 step 1825] ce=3.5079 tf_acc=0.137 elapsed=4157.6s
+  [c=4 step 1850] ce=3.8950 tf_acc=0.109 elapsed=4228.0s
+  [c=4 step 1875] ce=4.0096 tf_acc=0.121 elapsed=4299.1s
+  [c=4 step 1900] ce=3.5113 tf_acc=0.125 elapsed=4368.5s
+  [c=4 step 1925] ce=3.7571 tf_acc=0.105 elapsed=4435.0s
+  [c=4 step 1950] ce=3.5514 tf_acc=0.145 elapsed=4497.2s
+  [c=4 step 1975] ce=3.7251 tf_acc=0.133 elapsed=4559.1s
+  [c=4 step 2000] ce=3.6866 tf_acc=0.133 elapsed=4620.7s
+  [c=4 step 2025] ce=3.6642 tf_acc=0.105 elapsed=4682.6s
+  [c=4 step 2050] ce=3.6502 tf_acc=0.145 elapsed=4744.4s
+  [c=4 step 2075] ce=3.3830 tf_acc=0.121 elapsed=4806.1s
+  [c=4 step 2100] ce=3.5736 tf_acc=0.125 elapsed=4867.6s
+  [c=4 step 2125] ce=3.8289 tf_acc=0.113 elapsed=4929.0s
+  [c=4 step 2150] ce=3.4827 tf_acc=0.145 elapsed=4990.6s
+  [c=4 step 2175] ce=3.3931 tf_acc=0.156 elapsed=5052.1s
+  [c=4 step 2200] ce=3.8461 tf_acc=0.109 elapsed=5113.7s
+  [c=4 step 2225] ce=3.4562 tf_acc=0.125 elapsed=5175.3s
+  [c=4 step 2250] ce=3.4592 tf_acc=0.133 elapsed=5236.7s
+  [c=4 step 2275] ce=3.6031 tf_acc=0.156 elapsed=5298.2s
+  [c=4 step 2300] ce=3.2179 tf_acc=0.160 elapsed=5359.7s
+  [c=4 step 2325] ce=3.6178 tf_acc=0.133 elapsed=5421.4s
+  [c=4 step 2350] ce=3.1897 tf_acc=0.156 elapsed=5482.8s
+  [c=4 step 2375] ce=3.5047 tf_acc=0.129 elapsed=5544.8s
+  [c=4 step 2400] ce=3.3454 tf_acc=0.125 elapsed=5609.0s
+  [c=4 step 2425] ce=4.1053 tf_acc=0.098 elapsed=5712.8s
+  [c=4 step 2450] ce=3.5361 tf_acc=0.164 elapsed=5782.9s
+  [c=4 step 2475] ce=3.6142 tf_acc=0.121 elapsed=5849.1s
+  [c=4 step 2500] ce=3.6451 tf_acc=0.152 elapsed=5913.4s
+  [c=4 step 2525] ce=3.4092 tf_acc=0.105 elapsed=5980.9s
+  [c=4 step 2550] ce=3.3453 tf_acc=0.125 elapsed=6045.7s
+  [c=4 step 2575] ce=3.5417 tf_acc=0.156 elapsed=6110.0s
+  [c=4 step 2600] ce=3.7075 tf_acc=0.148 elapsed=6174.2s
+  [c=4 step 2625] ce=3.3001 tf_acc=0.141 elapsed=6238.3s
+  [c=4 step 2650] ce=3.4760 tf_acc=0.137 elapsed=6302.3s
+  [c=4 step 2675] ce=3.3331 tf_acc=0.141 elapsed=6367.1s
+  [c=4 step 2700] ce=3.3229 tf_acc=0.133 elapsed=6433.9s
+  [c=4 step 2725] ce=3.1713 tf_acc=0.156 elapsed=6498.9s
+  [c=4 step 2750] ce=3.3482 tf_acc=0.160 elapsed=6561.6s
+  [c=4 step 2775] ce=3.4417 tf_acc=0.145 elapsed=6624.6s
+  [c=4 step 2800] ce=3.2415 tf_acc=0.164 elapsed=6686.2s
+  [c=4 step 2825] ce=3.2408 tf_acc=0.199 elapsed=6748.0s
+  [c=4 step 2850] ce=3.3207 tf_acc=0.180 elapsed=6815.7s
+  [c=4 step 2875] ce=3.0000 tf_acc=0.172 elapsed=6882.2s
+  [c=4 step 2900] ce=3.2609 tf_acc=0.148 elapsed=6948.4s
+  [c=4 step 2925] ce=3.0675 tf_acc=0.188 elapsed=7013.6s
+  [c=4 step 2950] ce=2.8402 tf_acc=0.152 elapsed=7078.5s
+  [c=4 step 2975] ce=3.3291 tf_acc=0.172 elapsed=7140.8s
+  [c=4 step 2999] ce=2.8868 tf_acc=0.188 elapsed=7200.6s
+[ckpt] saved runs\checkpoints\v3_cpu_ext_3000_c4.pt
+[c=4] teacher-forced test acc = 0.081 ce = 5.2484
+[c=4] greedy token acc = 0.081 gen=4.5s
+[result] {"c": 4, "P": 16, "trainable_params": 1212288, "prefix_params": 130944, "lora_params": 1081344, "lora_r": 8, "train_s": 7200.557600300001, "tf_acc": 0.0810546875, "tf_ce": 5.248429656028748, "token_acc": 0.0810546875, "gen_s": 4.483792600000015, "ppl": 19.400449752807617, "acc": 0.43396225571632385, "delta_ppl_pct": 3.491162918189006, "fwd_s": 15.232129600000917}
+[resource] peak RSS=6708 MB cpu=38875.6s wall=7250.5s
+[baseline] full 18.7460/43.99%; bf16 18.7471/44.19%; v2 from-scratch token acc 2.4-3.6% PPL +2.18~3.59%

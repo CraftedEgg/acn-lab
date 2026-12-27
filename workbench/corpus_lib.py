@@ -16,6 +16,27 @@ import requests
 SESSION = requests.Session()
 SESSION.headers["User-Agent"] = "acn-workbench/1.0"
 
+
+def _get(url, **kw):
+    """带 429/5xx 退避重试的 GET（hf-mirror 偶发限流）。"""
+    last = None
+    for delay in (0, 5, 12, 30, 60):
+        if delay:
+            time.sleep(delay)
+        try:
+            r = SESSION.get(url, **kw)
+            if r.status_code == 429 or r.status_code >= 500:
+                last = f"HTTP {r.status_code}"
+                try:
+                    r.close()
+                except Exception:
+                    pass
+                continue
+            return r
+        except Exception as e:
+            last = repr(e)
+    raise RuntimeError(f"request failed after retries: {last}")
+
 PRESETS = [
     {"id": "wiki_zh", "name": "中文维基（0xDing 过滤版 2023-07）",
      "kind": "wiki_json",
@@ -46,6 +67,38 @@ PRESETS = [
     {"id": "gutenberg_sh", "name": "Gutenberg: Sherlock Holmes（英文）",
      "kind": "text_url", "url": "https://www.gutenberg.org/files/1661/1661-0.txt",
      "default_tokens": 120000, "note": "英文书 ~0.6MB"},
+    {"id": "wikitext103_val", "name": "WikiText-103 raw validation（英文百科）",
+     "kind": "parquet_text",
+     "url": "https://hf-mirror.com/datasets/Salesforce/wikitext/resolve/main/wikitext-103-raw-v1/validation-00000-of-00001.parquet",
+     "text_col": "text", "default_tokens": 120000, "note": "parquet 0.66MB；与中文维基同域对照"},
+    {"id": "tinystories_v2", "name": "TinyStoriesV2-GPT4 valid（英文短故事）",
+     "kind": "text_url",
+     "url": "https://hf-mirror.com/datasets/roneneldan/TinyStories/resolve/main/TinyStoriesV2-GPT4-valid.txt",
+     "default_tokens": 100000, "note": "22.5MB 流式按 token 截断；词汇窄，少量混合用"},
+    {"id": "gsm8k", "name": "GSM8K 数学应用题（英文）",
+     "kind": "parquet_text",
+     "url": "https://hf-mirror.com/datasets/openai/gsm8k/resolve/main/main/train-00000-of-00001.parquet",
+     "text_cols": ["question", "answer"], "default_tokens": 20000, "note": "parquet 2.3MB；question+answer 拼接"},
+    {"id": "oasst1", "name": "OASST1 人工多轮对话（英文）",
+     "kind": "jsonl_gz_url",
+     "url": "https://hf-mirror.com/datasets/OpenAssistant/oasst1/resolve/main/2023-04-12_oasst_ready.messages.jsonl.gz",
+     "default_tokens": 50000, "note": "Range 前 5MB 解压；只取 en 已审非合成"},
+    {"id": "fineweb_edu_zh", "name": "FineWeb-Edu-Chinese-V2.1（教育/科普/百科）",
+     "kind": "parquet_text",
+     "url": "https://hf-mirror.com/datasets/opencsg/Fineweb-Edu-Chinese-V2.1/resolve/main/4_5/000000.parquet",
+     "text_col": "text", "default_tokens": 120000, "note": "parquet 8.7MB（首片 1772 行，Apache-2.0）"},
+    {"id": "gutenberg_zh_nahan", "name": "Gutenberg 中文：《吶喊》",
+     "kind": "text_url",
+     "url": "https://www.gutenberg.org/cache/epub/27166/pg27166.txt",
+     "default_tokens": 60000, "note": "281KB 繁体公版；含 PG 头尾"},
+    {"id": "gutenberg_zh_xiyou", "name": "Gutenberg 中文：《西遊記》",
+     "kind": "text_url",
+     "url": "https://www.gutenberg.org/cache/epub/23962/pg23962.txt",
+     "default_tokens": 40000, "note": "2.26MB 繁体公版；流式按 token 截断"},
+    {"id": "chinese_histories", "name": "二十六史（文言）",
+     "kind": "parquet_text",
+     "url": "https://hf-mirror.com/datasets/JinyangWang27/chinese-official-histories/resolve/main/data/train-00000-of-00001.parquet",
+     "text_col": "text", "default_tokens": 30000, "note": "parquet 56MB；文言，少量混入"},
 ]
 
 
@@ -72,7 +125,7 @@ class Counter:
 def _download_bytes(url: str, log, timeout: float = 600) -> bytes:
     t0 = time.time()
     last = t0
-    with SESSION.get(url, stream=True, timeout=timeout) as r:
+    with _get(url, stream=True, timeout=timeout) as r:
         r.raise_for_status()
         total = int(r.headers.get("Content-Length") or 0)
         buf = bytearray()
@@ -93,7 +146,7 @@ def _download_bytes(url: str, log, timeout: float = 600) -> bytes:
 def _download_to_file(url: str, path: Path, log):
     t0 = time.time()
     last = t0
-    with SESSION.get(url, stream=True, timeout=600) as r:
+    with _get(url, stream=True, timeout=600) as r:
         r.raise_for_status()
         total = int(r.headers.get("Content-Length") or 0)
         n = 0
@@ -121,7 +174,7 @@ def fetch_wiki_json(url: str, target_tokens: int, counter: Counter, log):
     chunk = 4 * 1024 * 1024
     while count < target_tokens:
         try:
-            with SESSION.get(url, headers={"Range": f"bytes={pos}-{pos + chunk - 1}"},
+            with _get(url, headers={"Range": f"bytes={pos}-{pos + chunk - 1}"},
                              timeout=180, stream=True) as r:
                 r.raise_for_status()
                 if pos > 0 and r.status_code == 200:
@@ -193,7 +246,8 @@ def fetch_arrow_text(url: str, target_tokens: int, counter: Counter, log, text_c
     return "\n\n".join(texts), count
 
 
-def fetch_parquet_text(url: str, target_tokens: int, counter: Counter, log, text_col: str = "text"):
+def fetch_parquet_text(url: str, target_tokens: int, counter: Counter, log, text_col: str = "text",
+                       text_cols=None):
     import pyarrow.parquet as pq
 
     fd, tmp = tempfile.mkstemp(suffix=".parquet")
@@ -203,13 +257,21 @@ def fetch_parquet_text(url: str, target_tokens: int, counter: Counter, log, text
         log(f"parquet 已下载 {os.path.getsize(tmp) / 1e6:.1f}MB，读取中…")
         pf = pq.ParquetFile(tmp)
         names = pf.schema_arrow.names
-        colname = _pick_text_col(names, text_col)
+        if text_cols:
+            want = [c for c in text_cols if c in names] or [names[0]]
+        else:
+            want = [_pick_text_col(names, text_col)]
         texts = []
         count = 0
-        for batch in pf.iter_batches(batch_size=2048, columns=[colname]):
-            for v in batch.column(0).to_pylist():
-                if v:
-                    s = str(v)
+        for batch in pf.iter_batches(batch_size=2048, columns=want):
+            rows = batch.to_pylist()
+            for row in rows:
+                if len(want) == 1:
+                    v = row.get(want[0])
+                    s = str(v) if v else ""
+                else:
+                    s = "\n".join(str(row.get(c) or "") for c in want).strip("\n")
+                if s:
                     texts.append(s)
                     count += counter.count(s)
                     if count >= target_tokens:
@@ -225,12 +287,39 @@ def fetch_parquet_text(url: str, target_tokens: int, counter: Counter, log, text
             pass
 
 
+def fetch_jsonl_gz_url(url: str, target_tokens: int, counter: Counter, log, max_bytes: int = 5_000_000):
+    """Range 拉取 gz jsonl 的前 max_bytes 字节，解压到断行，过滤出英文已审非合成消息。"""
+    import zlib
+
+    with _get(url, headers={"Range": f"bytes=0-{max_bytes - 1}"}, stream=True, timeout=180) as r:
+        r.raise_for_status()
+        raw = r.content
+    log(f"jsonl.gz 已取 {len(raw) / 1e6:.1f}MB，解压中…")
+    buf = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw).decode("utf-8", errors="ignore")
+    lines = buf.splitlines()[:-1]  # 丢掉可能被截断的最后一行
+    texts = []
+    count = 0
+    for ln in lines:
+        try:
+            o = json.loads(ln)
+        except Exception:
+            continue
+        if o.get("lang") == "en" and o.get("review_result") and not o.get("deleted") and not o.get("synthetic"):
+            t = o.get("text") or ""
+            if t:
+                texts.append(t)
+                count += counter.count(t)
+                if count >= target_tokens:
+                    break
+    return "\n\n".join(texts), count
+
+
 def fetch_text_url(url: str, target_tokens: int, counter: Counter, log):
     dec = codecs.getincrementaldecoder("utf-8")("ignore")
     parts = []
     count = 0
     last = time.time()
-    with SESSION.get(url, stream=True, timeout=180) as r:
+    with _get(url, stream=True, timeout=180) as r:
         r.raise_for_status()
         for piece in r.iter_content(32768):
             if not piece:
@@ -253,7 +342,10 @@ def run_download(preset: dict, target_tokens: int, counter: Counter, log):
     if kind == "arrow_text":
         return fetch_arrow_text(preset["url"], target_tokens, counter, log, preset.get("text_col", "text"))
     if kind == "parquet_text":
-        return fetch_parquet_text(preset["url"], target_tokens, counter, log, preset.get("text_col", "text"))
+        return fetch_parquet_text(preset["url"], target_tokens, counter, log, preset.get("text_col", "text"),
+                                  preset.get("text_cols"))
+    if kind == "jsonl_gz_url":
+        return fetch_jsonl_gz_url(preset["url"], target_tokens, counter, log)
     if kind == "text_url":
         return fetch_text_url(preset["url"], target_tokens, counter, log)
     raise ValueError(f"未知语料类型: {kind}")

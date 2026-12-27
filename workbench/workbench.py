@@ -54,6 +54,7 @@ def default_config() -> dict:
             "lora_mlp": True, "skip_gen": False, "card_bits": 32,
             "save_every": 100, "keep_ckpts": 3,
             "max_rss_mb": 0, "min_free_mb": 700, "cpu_affinity_count": 0,
+            "hard_min_free_mb": 200, "hard_resume_mb": 1000,
             "early_stop": True, "early_pct": 0.15, "early_win": 50, "early_patience": 3,
         },
         "auto_start_on_launch": True,
@@ -110,6 +111,7 @@ class Manager:
         self.exit_code = None
         self.stop_requested = False
         self.last_phase = "idle"
+        self.queue_index = 0
         self.log_lines = deque(maxlen=4000)
         self.line_seq = 0
         self.state_path = self.run_dir / "workbench_state.json"
@@ -130,6 +132,8 @@ class Manager:
             "max_rss_mb": int(t.get("max_rss_mb", 0)),
             "min_free_mb": int(t.get("min_free_mb", 0)),
             "cpu_affinity_count": int(t.get("cpu_affinity_count", 0)),
+            "hard_min_free_mb": int(t.get("hard_min_free_mb", 0)),
+            "hard_resume_mb": int(t.get("hard_resume_mb", 1000)),
             "early_stop_enabled": bool(t.get("early_stop", False)),
             "early_pct": float(t.get("early_pct", 0.15)),
             "early_win": int(t.get("early_win", 50)),
@@ -174,8 +178,10 @@ class Manager:
             with open(self.state_path, "r", encoding="utf-8") as f:
                 d = json.load(f)
             self.last_phase = str(d.get("phase", "idle"))
+            self.queue_index = int(d.get("queue_index", 0))
         except Exception:
             self.last_phase = "idle"
+            self.queue_index = 0
 
     def _persist_phase(self, phase: str):
         self.last_phase = phase
@@ -186,6 +192,7 @@ class Manager:
                 "started_at": self.started_at, "pid": (self.proc.pid if self.proc is not None else None),
                 "completed": (self._read_trainer_status() or {}).get("completed"),
                 "steps": (self._read_trainer_status() or {}).get("steps", self.cfg["training"].get("steps")),
+                "queue_index": int(getattr(self, "queue_index", 0)),
             }, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.state_path)
         except Exception:
@@ -264,6 +271,8 @@ class Manager:
             "--keep-ckpts", str(t.get("keep_ckpts", 3)),
             "--min-free-mb", str(t.get("min_free_mb", 0)),
             "--max-rss-mb", str(t.get("max_rss_mb", 0)),
+            "--hard-min-free-mb", str(t.get("hard_min_free_mb", 0)),
+            "--hard-resume-mb", str(t.get("hard_resume_mb", 1000)),
             "--out", p["out"], "--ctl-file", p["ctl"],
             "--status-file", p["status"], "--metrics-file", p["metrics"],
         ]
@@ -357,6 +366,8 @@ class Manager:
             self._ps_proc = None
             if ph == "crashed" and self.cfg.get("restart_on_crash", True):
                 self._schedule_restart()
+            elif ph == "finished" and self.cfg.get("queue_enabled", False):
+                self._advance_queue()
 
     def _schedule_restart(self):
         now = time.time()
@@ -429,6 +440,12 @@ class Manager:
             if "min_free_mb" in body:
                 v = max(0, _i("min_free_mb"))
                 self.ctl["min_free_mb"] = v; t["min_free_mb"] = v; out["min_free_mb"] = v
+            if "hard_min_free_mb" in body:
+                v = max(0, _i("hard_min_free_mb"))
+                self.ctl["hard_min_free_mb"] = v; t["hard_min_free_mb"] = v; out["hard_min_free_mb"] = v
+            if "hard_resume_mb" in body:
+                v = max(1, _i("hard_resume_mb"))
+                self.ctl["hard_resume_mb"] = v; t["hard_resume_mb"] = v; out["hard_resume_mb"] = v
             if "cpu_affinity_count" in body:
                 v = max(0, min(_i("cpu_affinity_count"), nproc))
                 self.ctl["cpu_affinity_count"] = v; t["cpu_affinity_count"] = v; out["cpu_affinity_count"] = v
@@ -579,12 +596,55 @@ class Manager:
             self.corpus_msg = f"已删除语料 {cid}"
         return {"ok": True}
 
+    # ---- 任务队列 ----
+    def _apply_job(self, idx: int) -> str:
+        q = self.cfg.get("queue") or []
+        job = q[idx] if 0 <= idx < len(q) else None
+        if job is None:
+            raise IndexError("queue index out of range")
+        name = job.get("run_name") or job.get("name") or f"job{idx + 1}"
+        self.run_name = name
+        self.cfg["run_name"] = name
+        if job.get("text"):
+            self.cfg["text"] = job["text"]
+        for k, v in (job.get("training") or {}).items():
+            self.cfg["training"][k] = v
+        self.cs = str(self.cfg["training"].get("cs", self.cs)).split(",")[0].strip()
+        if "corpus_active" in job:
+            self.cfg["corpus_active"] = job["corpus_active"]
+        self.queue_index = idx + 1
+        self._save_config()
+        self._write_ctl()
+        return name
+
+    def _advance_queue(self) -> bool:
+        with self.lock:
+            if not self.cfg.get("queue_enabled", False):
+                return False
+            q = self.cfg.get("queue") or []
+            idx = int(getattr(self, "queue_index", 0))
+            if idx >= len(q):
+                self._append_log("[workbench] 队列已全部完成")
+                return False
+            name = self._apply_job(idx)
+            self._append_log(f"[workbench] 队列推进: [{idx + 1}/{len(q)}] -> {name}")
+        r = self.start(resume=False)
+        if not r.get("ok"):
+            self._append_log(f"[workbench] 队列任务启动失败: {r.get('error')}")
+            return False
+        return True
+
     # ---- 自启动 ----
     def autostart_logic(self, allow_fresh: bool = True):
         ph = self.last_phase
         if not self.cfg.get("auto_start_on_launch", True):
             return
-        if ph in ("finished", "stopped"):
+        if ph == "finished":
+            if self.cfg.get("queue_enabled", False) and int(self.queue_index) < len(self.cfg.get("queue") or []):
+                self._append_log("[workbench] 检测到上一任务完成，启动队列下一项")
+                self._advance_queue()
+            return
+        if ph == "stopped":
             return
         if ph == "idle":
             if allow_fresh and not Path(self.paths()["ckpt"]).exists():
@@ -647,6 +707,13 @@ class Manager:
                 "active": self.cfg.get("corpus_active"),
                 "active_text": self.cfg.get("text"),
             }
+            queue_info = {
+                "enabled": bool(self.cfg.get("queue_enabled", False)),
+                "index": int(getattr(self, "queue_index", 0)),
+                "total": len(self.cfg.get("queue") or []),
+                "items": [(j.get("run_name") or j.get("name") or f"job{i + 1}")
+                          for i, j in enumerate(self.cfg.get("queue") or [])],
+            }
         vm = psutil.virtual_memory()
         sys_cpu = psutil.cpu_percent(None)
         rss_mb = pcpu = nthreads = None
@@ -694,6 +761,7 @@ class Manager:
             "logs": logs,
             "files": self.paths(),
             "corpus": corpus,
+            "queue": queue_info,
         }
 
 
@@ -703,6 +771,10 @@ class Manager:
 def _startup_vbs() -> Path:
     return (Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu"
             / "Programs" / "Startup" / "acn_workbench_autostart.vbs")
+
+
+def _watchdog_vbs() -> Path:
+    return _startup_vbs().with_name("acn_workbench_watchdog.vbs")
 
 
 def install_autostart(root: Path, cfg_path: Path):
@@ -719,15 +791,24 @@ def install_autostart(root: Path, cfg_path: Path):
     vbs.write_text(content, encoding="utf-16")
     print(f"[autostart] 已写入 {vbs}")
     print(f"[autostart] 内容: {cmd}")
+    wd_script = str(root / "watchdog.py")
+    wd_cmd = f'"{runner}" "{wd_script}" --config "{cfg_path}"'
+    wd_content = ('Set sh = CreateObject("WScript.Shell")\r\n'
+                  f'sh.CurrentDirectory = "{root}"\r\n'
+                  f'sh.Run "{wd_cmd}", 0, False\r\n')
+    wd_vbs = _watchdog_vbs()
+    wd_vbs.write_text(wd_content, encoding="utf-16")
+    print(f"[autostart] 已写入看门狗 {wd_vbs}")
+    print(f"[autostart] 看门狗内容: {wd_cmd}")
 
 
 def uninstall_autostart():
-    vbs = _startup_vbs()
-    try:
-        vbs.unlink()
-        print(f"[autostart] 已移除 {vbs}")
-    except FileNotFoundError:
-        print("[autostart] 未安装")
+    for vbs in (_startup_vbs(), _watchdog_vbs()):
+        try:
+            vbs.unlink()
+            print(f"[autostart] 已移除 {vbs}")
+        except FileNotFoundError:
+            print(f"[autostart] 未安装: {vbs}")
 
 
 # --------------------------------------------------------------------------- #
@@ -1251,6 +1332,38 @@ def main():
 
     cfg = load_config(cfg_path)
     port = a.port or int(cfg.get("port", 8765))
+
+    # ---- pythonw 下 stdout/stderr 与线程异常写入日志文件，便于事后定位
+    try:
+        log_dir = _road(cfg.get("run_dir", "runs"), ROOT)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        _errf = open(log_dir / "workbench_stderr.log", "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = _errf
+        if sys.stderr is None:
+            sys.stderr = _errf
+        import traceback as _tb
+
+        def _hook(t, v, tb):
+            try:
+                _tb.print_exception(t, v, tb, file=_errf)
+                _errf.flush()
+            except Exception:
+                pass
+
+        sys.excepthook = _hook
+
+        def _thook(args):
+            try:
+                _tb.print_exception(args.exc_type, args.exc_value, args.exc_traceback, file=_errf)
+                _errf.flush()
+            except Exception:
+                pass
+
+        threading.excepthook = _thook
+        print(f"[workbench] === start pid={os.getpid()} args={sys.argv[1:]} ===", file=_errf, flush=True)
+    except Exception:
+        pass
 
     if _already_running(port):
         url = f"http://127.0.0.1:{port}/"
