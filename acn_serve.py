@@ -193,9 +193,14 @@ class Engine:
                     break
                 logits = decode_step_lm(tid, pos - 1, self.cards, kv, self.attn_f, self.cache_layers)
             dt = time.time() - t0
-            yield ("finish", {"finish_reason": finish, "prompt_tokens": n_prompt,
-                              "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
-                              "total_s": round(dt, 2)})
+            fin = {"finish_reason": finish, "prompt_tokens": n_prompt,
+                   "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
+                   "total_s": round(dt, 2)}
+            if self.recon is not None:
+                fb, tot = self.recon.last_fallback
+                fin["recon"] = {"max_entropy": self.recon.max_entropy,
+                                "fallback_blocks": fb, "total_blocks": tot}
+            yield ("finish", fin)
 
 
 # ------------------------------------------------------------------ HTTP
@@ -219,7 +224,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/health"):
-            self._send_json({"status": "ok"})
+            info = {"status": "ok"}
+            if ENGINE is not None and getattr(ENGINE, "recon", None) is not None:
+                fb, tot = ENGINE.recon.last_fallback
+                info["recon"] = {"max_entropy": ENGINE.recon.max_entropy,
+                                 "fallback_blocks": fb, "total_blocks": tot}
+            self._send_json(info)
         elif self.path.startswith("/v1/models"):
             self._send_json({"object": "list", "data": [
                 {"id": MODEL_NAME, "object": "model", "owned_by": "acn"}
