@@ -33,7 +33,7 @@ DEFAULT_SYSTEM = "You are Qwen, created by Alibaba Cloud. You are a helpful assi
 
 # ------------------------------------------------------------------ model ops
 @torch.no_grad()
-def prefill_lm(ids: torch.Tensor, cards: Cards, kv, attn_f: float, cache_layers: bool):
+def prefill_lm(ids: torch.Tensor, cards: Cards, kv, attn_f: float, cache_layers: bool, recon=None):
     T = ids.shape[0]
     H = cards.embed[ids].unsqueeze(0)
     pos = torch.arange(T, device=H.device)
@@ -46,6 +46,11 @@ def prefill_lm(ids: torch.Tensor, cards: Cards, kv, attn_f: float, cache_layers:
         k = (x @ w["wk"].T + w["bk"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
         v = (x @ w["wv"].T + w["bv"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
         q, k = cards.rope(q, pos), cards.rope(k, pos)
+        if l == 0 and recon is not None:
+            # 重建记忆：用重建 token 重算的 layer-0 K/V 替换真实 K/V
+            k_hat, v_hat = recon.reconstruct_kv(ids)
+            k = k_hat.unsqueeze(0)
+            v = v_hat.unsqueeze(0)
         kv[l] = (k, v)
         k2, v2 = k, v
         if cards.nkv != cards.nh:
@@ -140,13 +145,14 @@ def sample_token(logits: torch.Tensor, temperature: float, top_p: float, top_k: 
 
 
 class Engine:
-    def __init__(self, cards, tok, max_context=2048, max_new=512, attn_f=1.0, cache_layers=False):
+    def __init__(self, cards, tok, max_context=2048, max_new=512, attn_f=1.0, cache_layers=False, recon=None):
         self.cards = cards
         self.tok = tok
         self.max_context = max_context
         self.max_new = max_new
         self.attn_f = attn_f
         self.cache_layers = cache_layers
+        self.recon = recon
         self.lock = threading.Lock()
 
     def encode_prompt(self, messages):
@@ -169,7 +175,7 @@ class Engine:
             kv = [None] * self.cards.L
             ids_t = torch.tensor(ids, dtype=torch.long)
             t0 = time.time()
-            logits = prefill_lm(ids_t, self.cards, kv, self.attn_f, self.cache_layers)
+            logits = prefill_lm(ids_t, self.cards, kv, self.attn_f, self.cache_layers, self.recon)
             t_pre = time.time() - t0
             n_gen = 0
             finish = "length"
@@ -328,6 +334,10 @@ def main():
     ap.add_argument("--cache-layers", action="store_true")
     ap.add_argument("--cache-int8", action="store_true", help="把所有层 int8 原始数组放内存（约 1.25GB），省磁盘读取")
     ap.add_argument("--threads", type=int, default=12)
+    ap.add_argument("--recon-ckpt", default="", help="v3 recon checkpoint：启用重建记忆（layer-0 用重建 K/V）")
+    ap.add_argument("--recon-small-model",
+                    default=r"D:\Users\Administrator\Documents\deepseek-harness\default-workspace\runs\ms_cache\Qwen\Qwen2___5-0___5B")
+    ap.add_argument("--recon-corpus", default="data/corpus_wiki200k.txt")
     args = ap.parse_args()
     global MODEL_NAME, ENGINE
     MODEL_NAME = args.model
@@ -339,8 +349,15 @@ def main():
         print("[acn-serve] preloading int8 layers into RAM ...", flush=True)
         cards.preload_int8()
     tok = Tokenizer.from_file(args.tokenizer)
+    recon = None
+    if args.recon_ckpt:
+        from acn_recon import ReconEngine
+        print("[acn-serve] loading recon engine ...", flush=True)
+        t0 = time.time()
+        recon = ReconEngine(cards, tok, args.recon_ckpt, args.recon_small_model, args.recon_corpus)
+        print(f"[acn-serve] recon ready in {time.time()-t0:.1f}s", flush=True)
     ENGINE = Engine(cards, tok, max_context=args.max_context, max_new=args.max_new,
-                    attn_f=args.attn_f, cache_layers=args.cache_layers)
+                    attn_f=args.attn_f, cache_layers=args.cache_layers, recon=recon)
     print(f"[acn-serve] ready in {time.time()-t0:.1f}s | model={MODEL_NAME} | "
           f"http://{args.host}:{args.port}/v1 | max_context={args.max_context} | cache_layers={args.cache_layers}", flush=True)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
