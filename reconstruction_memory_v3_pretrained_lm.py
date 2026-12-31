@@ -129,12 +129,70 @@ def mem_avail_mb():
 
 
 def _atomic_write_json(path, obj):
-    """原子写 JSON（先写 .tmp 再 os.replace），避免控制面板读到半个文件。"""
+    """原子写 JSON；带重试，失败返回 False、绝不抛异常（遥测失败不得中断训练）。"""
     p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    try:
+        data = json.dumps(obj, ensure_ascii=False)
+    except Exception:
+        return False
+    for attempt in range(8):
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, p)
+            return True
+        except Exception:
+            time.sleep(0.02 * (attempt + 1))
+    return False
+
+
+def _repair_metrics(path, max_step):
+    """续训前整理 metrics：按 step 去重（保留最后一份）、丢弃 > max_step 的重放步、按 step 排序。失败忽略。"""
+    try:
+        p = Path(path)
+        if not p.exists():
+            return
+        rows = {}
+        for raw in p.read_bytes().splitlines():
+            s = raw.decode("utf-8", errors="ignore").strip("\x00 \t\r\n")
+            if not s:
+                continue
+            try:
+                r = json.loads(s)
+                st = int(r.get("step"))
+            except Exception:
+                continue
+            if st <= max_step:
+                rows[st] = r
+        if not rows:
+            return
+        out = "\n".join(json.dumps(rows[k], ensure_ascii=False) for k in sorted(rows)) + "\n"
+        tmp = p.with_suffix(p.suffix + ".tmp")
+        for attempt in range(8):
+            try:
+                tmp.write_text(out, encoding="utf-8")
+                os.replace(tmp, p)
+                break
+            except Exception:
+                time.sleep(0.02 * (attempt + 1))
+    except Exception:
+        pass
+
+
+def _append_metric(path, obj):
+    try:
+        line = json.dumps(obj, ensure_ascii=False) + "\n"
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+        return True
+    except Exception:
+        return False
 
 
 def _read_ctl(path):
@@ -340,6 +398,7 @@ def main():
         metrics_path = Path(args.metrics_file) if args.metrics_file else None
         if metrics_path:
             metrics_path.parent.mkdir(parents=True, exist_ok=True)
+            _repair_metrics(metrics_path, start_step)
         ckdir = Path(args.out).parent / "checkpoints"
 
         st = {"state": "running", "c": c, "completed": start_step, "steps": args.steps,
@@ -544,11 +603,11 @@ def main():
                            "es_enabled": es["enabled"], "es_best": best_ce, "es_bad": bad_checks})
                 write_status()
                 if metrics_path:
-                    with open(metrics_path, "a", encoding="utf-8") as f:
-                        f.write(json.dumps({"step": completed, "ce": ce_sum, "tf_acc": acc_val,
-                                            "micro": micro, "rss_mb": rss_mb,
-                                            "avail_mb": (min(mem_phys, mem_commit) if mem_phys is not None else None),
-                                            "t": active}) + "\n")
+                    _append_metric(metrics_path, {
+                        "step": completed, "ce": ce_sum, "tf_acc": acc_val,
+                        "micro": micro, "rss_mb": rss_mb,
+                        "avail_mb": (min(mem_phys, mem_commit) if mem_phys is not None else None),
+                        "t": active})
 
                 # ---- 恶化自动暂停（CE 滑动均值高于历史最优 (1+pct) 连续 patience 次）
                 if es["enabled"]:
@@ -664,12 +723,14 @@ def main():
                 ppl, acc, _ = ppl_acc(lg, te_ids)
                 item = {"c": c, "P": P, "trainable_params": total_trainable, "prefix_params": params_n,
                         "lora_params": lora_n, "lora_r": args.lora_r, "train_s": train_s,
+                        "active_s": float(elapsed_now()),
                         "tf_acc": tf_acc, "tf_ce": tf_ce, "token_acc": tok_acc, "gen_s": gen_s,
                         "ppl": ppl, "acc": acc, "delta_ppl_pct": (ppl / ppl_f - 1) * 100.0,
                         "fwd_s": time.perf_counter() - t3}
             else:
                 item = {"c": c, "P": P, "trainable_params": total_trainable, "prefix_params": params_n,
                         "lora_params": lora_n, "lora_r": args.lora_r, "train_s": train_s,
+                        "active_s": float(elapsed_now()),
                         "tf_acc": tf_acc, "tf_ce": tf_ce}
         res["results"].append(item)
         print("[result]", json.dumps(item, ensure_ascii=False), flush=True)
@@ -680,6 +741,10 @@ def main():
     cpu = time.process_time() - c0
     wall = time.perf_counter() - t_all
     res["resource"] = {"peak_rss_mb": peak, "cpu_s": cpu, "wall_s": wall, "threads": args.threads, "device": args.device}
+    try:
+        res["resource"]["active_s"] = float(elapsed_now())
+    except Exception:
+        pass
     if dev.type == "cuda":
         res["resource"]["cuda_max_alloc_mb"] = torch.cuda.max_memory_allocated() / 1e6
         res["resource"]["cuda_max_reserved_mb"] = torch.cuda.max_memory_reserved() / 1e6

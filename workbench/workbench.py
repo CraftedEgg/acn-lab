@@ -673,15 +673,24 @@ class Manager:
             try:
                 with open(p, "r", encoding="utf-8", errors="replace") as f:
                     for line in f:
-                        line = line.strip()
+                        line = line.strip("\x00 \t\r\n")
                         if not line:
                             continue
                         try:
-                            arr.append(json.loads(line))
+                            r = json.loads(line)
                         except Exception:
-                            pass
+                            continue
+                        if isinstance(r, dict) and r.get("step") is not None:
+                            arr.append(r)
             except OSError:
                 pass
+            by_step = {}
+            for r in arr:
+                try:
+                    by_step[int(r["step"])] = r
+                except Exception:
+                    pass
+            arr = [by_step[k] for k in sorted(by_step)]
             self._metrics_cache = arr[-20000:]
             self._metrics_key = key
         return self._metrics_cache
