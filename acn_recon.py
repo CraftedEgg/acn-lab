@@ -28,10 +28,12 @@ class ReconEngine:
     """加载 v3 ckpt（PrefixEncoder + 0.5B LoRA），提供重建 token / 重建 L0 K/V。"""
 
     def __init__(self, cards: Cards, tok, ckpt: str, small_model: str,
-                 corpus_text: str, device: str = "cpu"):
+                 corpus_text: str, device: str = "cpu", max_entropy: float | None = None):
         self.cards = cards
         self.tok = tok
         self.device = torch.device(device)
+        self.max_entropy = max_entropy
+        self.last_fallback = (0, 0)
         self.ck = torch.load(ckpt, map_location="cpu", weights_only=False)
         self.c = int(self.ck["c"])
         self.G = 16
@@ -70,8 +72,8 @@ class ReconEngine:
         self.W_sub = self.lm.lm_head.weight[self.vocab_t].detach().clone()
 
     @torch.no_grad()
-    def reconstruct_ids(self, ids: torch.Tensor) -> torch.Tensor:
-        """ids: [T]（T 须为 G 的倍数）-> 重建 token ids [T]。"""
+    def reconstruct_ids(self, ids: torch.Tensor, return_entropy: bool = False):
+        """ids: [T]（T 须为 G 的倍数）-> 重建 token ids [T]；可选返回每 token 的香农熵（nats）。"""
         T = ids.shape[0]
         assert T % self.G == 0, f"T={T} 不是 G={self.G} 的倍数"
         n = T // self.G
@@ -79,21 +81,30 @@ class ReconEngine:
         kb = k.reshape(self.cards.nkv, n, self.G, self.cards.hd).permute(1, 0, 2, 3)
         vb = v.reshape(self.cards.nkv, n, self.G, self.cards.hd).permute(1, 0, 2, 3)
         outs = []
+        ents = []
         for i in range(0, n, 16):
             kb_c, vb_c = kb[i:i + 16], vb[i:i + 16]
             prefix = self.penc(kb_c, vb_c)                       # [b,P,d]
             q = self.penc.queries.unsqueeze(0).expand(prefix.shape[0], self.G, -1)
             inp = torch.cat([prefix, q], dim=1)
             h = self.lm.model(inputs_embeds=inp, use_cache=False).last_hidden_state[:, self.P:self.P + self.G, :]
-            outs.append((h @ self.W_sub.T).argmax(-1))            # [b,G]
+            logits = (h @ self.W_sub.T).float()
+            outs.append(logits.argmax(-1))                        # [b,G]
+            if return_entropy:
+                p = torch.softmax(logits, dim=-1)
+                ents.append(-(p * p.clamp_min(1e-12).log()).sum(-1))  # [b,G]
         loc = torch.cat(outs, dim=0)                              # [n,G]
-        return self.vocab_t[loc.reshape(-1)]
+        rid = self.vocab_t[loc.reshape(-1)]
+        if return_entropy:
+            return rid, torch.cat(ents, dim=0).reshape(-1)
+        return rid
 
     @torch.no_grad()
-    def reconstruct_kv(self, ids: torch.Tensor):
+    def reconstruct_kv(self, ids: torch.Tensor, max_entropy: float | None = None):
         """重建 token 后重算 layer-0 K/V（位置 0..T-1，与训练/探针同口径）。
 
-        T 不是 G 的倍数时，只重建整块部分，尾部不足一块的 token 保持原样。
+        阀门：max_entropy 给定时按块（G=16）算平均香农熵，熵高于阈值的块回退为原 token
+        （即该块 K/V 用真实的，不重建）。T 不是 G 的倍数时尾部不足一块的 token 保持原样。
         """
         T = ids.shape[0]
         n = T // self.G
@@ -101,7 +112,20 @@ class ReconEngine:
             _, k, v = l0_kv(self.cards, self.w0, ids)
             return k, v
         ids_blk = ids[:n * self.G]
-        rid = self.reconstruct_ids(ids_blk)
+        if max_entropy is None:
+            max_entropy = self.max_entropy
+        if max_entropy is None:
+            rid = self.reconstruct_ids(ids_blk)
+            self.last_fallback = (0, n)
+        else:
+            rid, ent = self.reconstruct_ids(ids_blk, return_entropy=True)
+            ent_blk = ent.reshape(n, self.G).mean(1)              # [n] 每块平均熵
+            keep = ent_blk <= max_entropy                         # True=接受重建
+            orig = ids_blk.reshape(n, self.G)
+            rid2 = rid.reshape(n, self.G).clone()
+            rid2[~keep] = orig[~keep]
+            rid = rid2.reshape(-1)
+            self.last_fallback = (int((~keep).sum()), n)
         if n * self.G < T:
             rid = torch.cat([rid, ids[n * self.G:].to(rid.device)])
         _, k, v = l0_kv(self.cards, self.w0, rid)

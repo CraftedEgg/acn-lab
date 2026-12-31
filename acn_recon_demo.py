@@ -63,13 +63,14 @@ def main():
     recon = ReconEngine(cards, tok, args.ckpt, args.small_model, args.corpus, device=args.device)
     print(f"[recon] loaded {time.perf_counter()-t0:.1f}s c={recon.c} G={recon.G} Vc={recon.Vc} arch={recon.arch}", flush=True)
 
-    # 1) 原文 vs 重建文本
+    # 1) 原文 vs 重建文本 + 熵（阀门依据）
     t0 = time.perf_counter()
-    rec_text = recon.reconstruct_text(tids)
-    print(f"[recon] reconstruct {time.perf_counter()-t0:.1f}s", flush=True)
+    rid, ent = recon.reconstruct_ids(tids, return_entropy=True)
+    eb = ent.reshape(-1, recon.G).mean(1)
+    print(f"[recon] reconstruct {time.perf_counter()-t0:.1f}s | block entropy min={eb.min():.2f} med={eb.median():.2f} max={eb.max():.2f} (nats)", flush=True)
     print("=" * 60)
     print("[原文  ]", tok.decode(ids[:64]))
-    print("[重建  ]", rec_text[:120])
+    print("[重建  ]", tok.decode(rid.tolist())[:120])
     print("=" * 60, flush=True)
 
     # 2) PPL：full vs recon（L0 K/V 换成重建版）
