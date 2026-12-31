@@ -785,17 +785,19 @@ def install_autostart(root: Path, cfg_path: Path):
     vbs.parent.mkdir(parents=True, exist_ok=True)
     script = str(root / "workbench.py")
     cmd = f'"{runner}" "{script}" --autostart --config "{cfg_path}"'
+    vbs_cmd = cmd.replace('"', '""')
     content = ('Set sh = CreateObject("WScript.Shell")\r\n'
                f'sh.CurrentDirectory = "{root}"\r\n'
-               f'sh.Run "{cmd}", 0, False\r\n')
+               f'sh.Run "{vbs_cmd}", 0, False\r\n')
     vbs.write_text(content, encoding="utf-16")
     print(f"[autostart] 已写入 {vbs}")
     print(f"[autostart] 内容: {cmd}")
     wd_script = str(root / "watchdog.py")
     wd_cmd = f'"{runner}" "{wd_script}" --config "{cfg_path}"'
+    wd_vbs_cmd = wd_cmd.replace('"', '""')
     wd_content = ('Set sh = CreateObject("WScript.Shell")\r\n'
                   f'sh.CurrentDirectory = "{root}"\r\n'
-                  f'sh.Run "{wd_cmd}", 0, False\r\n')
+                  f'sh.Run "{wd_vbs_cmd}", 0, False\r\n')
     wd_vbs = _watchdog_vbs()
     wd_vbs.write_text(wd_content, encoding="utf-16")
     print(f"[autostart] 已写入看门狗 {wd_vbs}")
