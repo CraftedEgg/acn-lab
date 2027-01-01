@@ -37,7 +37,7 @@ class MockCards:
     def rms(self, x, w):
         return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * w
 
-    def rope(self, x, pos, ntk_scale=1.0, yarn_factor=1.0):
+    def rope(self, x, pos, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None):
         hd = self.hd
         if yarn_factor and yarn_factor > 1.0:
             factor = float(yarn_factor)
@@ -56,7 +56,7 @@ class MockCards:
                 (torch.arange(n, device=x.device, dtype=torch.float32) - low) / max(high - low, 1e-3),
                 0.0, 1.0)
             inv = (1.0 - ramp) * inv_freq + ramp * inv_interp
-            mscale = 0.1 * math.log(factor) + 1.0
+            mscale = 0.1 * math.log(factor) + 1.0 if yarn_mscale is None else float(yarn_mscale)
         else:
             base = self.theta * ntk_scale
             inv = 1.0 / (base ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))

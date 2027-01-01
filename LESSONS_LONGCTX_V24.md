@@ -87,7 +87,8 @@
 | v31 结果 | 128k 跑完不 OOM（流式根治）✓；32k ctl 双过 ✓；NTK2/NTK4 质量仍挂（'9'/'12'） | `v31-run1` |
 | v32 v1 | rebase 全空答案——`S=sink_raw.shape[2]` 误取 hd=128（应为 shape[1]=16）；**mock hd=16==sink=16 撞车没抓住** → **mock 参数必须故意错开** | `v32-run1` |
 | v32b（修 shape 后） | 64k/128k 全崩（''/'```'/'1.'）——**混杂实验**：PI(0.5/0.25)+final-only-retr+rebase 同时改，不能归因于 rebase | `v32-run1` |
-| v33（YaRN） | 64k plain 双挂；**yarn2 d0.1 ✅ 739104** / d0.9 ❌ '1916'；128k yarn4 双挂；yarn2+rebase 双挂 → **首次 64k 成功召回（最远距离）**，d0.9 反常失败待 v34 诊断 | `v33-run1` |
+| v33（YaRN） | 64k plain 双挂；**yarn2 d0.1 ✅ 739104** / d0.9 ❌ '1916'；128k yarn4 双挂；yarn2+rebase 双挂 → **首次 64k 成功召回（最远距离）** | `v33-run1` |
+| v34（诊断） | needle 块（~921）在 final union 26/28 层、decode 全命中 → **不是检索漏选**；dt128 仍 ❌ '118'，d0.1 ✅ → 是 YaRN 注意力几何问题 | `v34-run1` |
 | **有损 KV 压缩总结** | 五条路全死（SVD×2 + 训练×2 + healing + hybrid）；attention 软投票对任何 K/V 近似零容忍；只有 int8（近无损 2×）能过 | |
 | **认知修正** | v22 topk=128 = per-head 并集 ≈97% 块 = **近似全量注意力**；此前"3.5× 削减"是误读 | v25 分析 |
 | 无检索压缩（win/card/topk卡） | 32k PPL +4.19%~+6.65%，needle 全挂 | v10b–v13 |

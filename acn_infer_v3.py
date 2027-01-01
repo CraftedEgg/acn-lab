@@ -98,11 +98,12 @@ class Cards:
     def rms(self, x, w):
         return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * w
 
-    def rope(self, x, pos, ntk_scale=1.0, yarn_factor=1.0):
+    def rope(self, x, pos, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None):
         """RoPE。三种模式：
           - 默认 (ntk_scale=1, yarn_factor=1)：原样
           - ntk_scale>1：NTK-aware theta 缩放（theta*scale）
           - yarn_factor>1：YaRN（NTK-by-parts 频率插值 + mscale，Qwen2.5 官方 128k 配方）
+        yarn_mscale: 覆盖 mscale（None=自动 0.1*ln(f)+1；1.0=关闭缩放）
         pos: [T] float，支持 PI 压缩值。"""
         hd = self.hd
         if yarn_factor and yarn_factor > 1.0:
@@ -124,7 +125,7 @@ class Cards:
                 (torch.arange(n, device=x.device, dtype=torch.float32) - low) / max(high - low, 1e-3),
                 0.0, 1.0)
             inv = (1.0 - ramp) * inv_freq + ramp * inv_interp
-            mscale = 0.1 * math.log(factor) + 1.0
+            mscale = 0.1 * math.log(factor) + 1.0 if yarn_mscale is None else float(yarn_mscale)
         else:
             base = self.theta * ntk_scale   # NTK: theta 变大 = 波长拉长 = 外推
             inv = 1.0 / (base ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))

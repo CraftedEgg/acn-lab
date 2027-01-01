@@ -194,7 +194,7 @@ def expand_blocks(cache, sel, nh):
 def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 rank=4, exact=False, keep_layers=False, ppl_last=0, sel_mode="union",
                 final_union=False, decode_compress="none", pos_scale=1.0, ntk_scale=1.0,
-                final_only_retr=False, yarn_factor=1.0, debug_block=-1):
+                final_only_retr=False, yarn_factor=1.0, debug_block=-1, yarn_mscale=None):
     """返回 (last_logits, decode_state)；ppl_last>0 时返回最后 ppl_last 个位置的 logits。
 
     pos_scale<1.0：PI 位置压缩。ntk_scale>1：NTK-aware theta 缩放（保近距离精度）。
@@ -228,7 +228,7 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 kc = (xc @ w["wk"].T + w["bk"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
                 vc = (xc @ w["wv"].T + w["bv"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
                 kc_raw = kc.clone()   # RoPE 前，rebase 展开用
-                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor), cards.rope(kc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
+                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale), cards.rope(kc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
                 nb_here = Lc // cardG
                 kb3 = kc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
                 vb3 = vc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
@@ -321,7 +321,7 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 qc = (xc @ w["wq"].T + w["bq"]).view(1, -1, cards.nh, cards.hd).transpose(1, 2)
                 kc = (xc @ w["wk"].T + w["bk"]).view(1, -1, cards.nkv, cards.hd).transpose(1, 2)
                 vc = (xc @ w["wv"].T + w["bv"]).view(1, -1, cards.nkv, cards.hd).transpose(1, 2)
-                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor), cards.rope(kc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
+                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale), cards.rope(kc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
                 q_chunks.append(qc)
                 k_full[:, :, cs:ce, :] = kc
                 v_full[:, :, cs:ce, :] = vc
@@ -429,7 +429,7 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
 @torch.no_grad()
 def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_topk=16,
                     pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0,
-                    debug_block=-1):
+                    debug_block=-1, yarn_mscale=None):
     """单步解码。pos_scale/ntk_scale 与 prefill 一致。
 
     rebase=True（Landmark 式）：全部 K 在局部坐标系重旋转——
@@ -447,7 +447,7 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
         q = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)
         k = (x @ w["wk"].T + w["bk"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
         v = (x @ w["wv"].T + w["bv"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
-        q, k = cards.rope(q, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor), cards.rope(k, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
+        q, k = cards.rope(q, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale), cards.rope(k, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
         q_raw = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)  # RoPE 前
         st = decode_state[l]
         # --- recent 滑窗（存 rope 后 K 供 rebase=False；raw 供 rebase=True）---
@@ -486,7 +486,7 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
                 pos_sel = torch.arange(Ls, device=H.device, dtype=torch.float32)
                 Krep = Kraw.repeat_interleave(rep, 0).float()                 # [nh,Ls,hd]
                 Ksel = cards.rope(Krep.view(1, cards.nh, Ls, cards.hd),
-                                  pos_sel, ntk_scale=ntk_scale, yarn_factor=yarn_factor)[0]            # [nh,Ls,hd]
+                                  pos_sel, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)[0]            # [nh,Ls,hd]
                 parts = [(Ksel.unsqueeze(0),
                           Vsel.repeat_interleave(rep, 0).float().unsqueeze(0))]  # [1,nh,Ls,hd]
                 p0 = Ls
@@ -495,16 +495,16 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
                 p0 = 0
             pos_rec = torch.arange(p0, p0 + R, device=H.device, dtype=torch.float32)
             Kr = st["recent_raw"][0].float()                                  # [nh,R,hd]
-            Kr = cards.rope(Kr.view(1, cards.nh, R, cards.hd), pos_rec, ntk_scale=ntk_scale, yarn_factor=yarn_factor)[0]
+            Kr = cards.rope(Kr.view(1, cards.nh, R, cards.hd), pos_rec, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)[0]
             parts.append((Kr.unsqueeze(0), st["recent_raw"][1].float().unsqueeze(0)))
             S = st["sink_raw"][0].shape[1]
             pos_snk = torch.arange(p0 + R, p0 + R + S, device=H.device, dtype=torch.float32)
             Ks = st["sink_raw"][0].float()
-            Ks = cards.rope(Ks.view(1, cards.nh, S, cards.hd), pos_snk, ntk_scale=ntk_scale, yarn_factor=yarn_factor)[0]
+            Ks = cards.rope(Ks.view(1, cards.nh, S, cards.hd), pos_snk, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)[0]
             parts.append((Ks.unsqueeze(0), st["sink_raw"][1].float().unsqueeze(0)))
             # query 用 raw 重旋转到 recent 末端局部位置（与自己 K 同位）
             q_local = torch.tensor([p0 + R - 1], device=H.device, dtype=torch.float32)
-            q = cards.rope(q_raw, q_local, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
+            q = cards.rope(q_raw, q_local, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
         else:
             parts = [(rk.float(), rv.float())]
             ks, vs = st["sink"]
@@ -578,7 +578,8 @@ def build_chat_text(messages):
 
 class Engine:
     def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16,
-                 pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0, debug_block=-1):
+                 pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0, debug_block=-1,
+                 yarn_mscale=None):
         self.cards, self.tok, self.cfg = cards, tok, cfg
         self.max_context, self.max_new = max_context, max_new
         self.decode_topk = decode_topk
@@ -587,6 +588,7 @@ class Engine:
         self.rebase = rebase
         self.yarn_factor = yarn_factor
         self.debug_block = debug_block
+        self.yarn_mscale = yarn_mscale
         self.lock = threading.Lock()
 
     def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40):
@@ -619,7 +621,8 @@ class Engine:
                                          ntk_scale=self.ntk_scale,
                                          rebase=self.rebase,
                                          yarn_factor=self.yarn_factor,
-                                         debug_block=self.debug_block)
+                                         debug_block=self.debug_block,
+                                         yarn_mscale=self.yarn_mscale)
             yield ("finish", {"finish_reason": finish, "prompt_tokens": n_prompt,
                               "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
                               "total_s": round(time.time() - t0, 2), "cfg": self.cfg})
@@ -736,6 +739,8 @@ def main():
                     help="YaRN 外推因子(Qwen2.5 官方: 64k→2, 128k→4)")
     ap.add_argument("--debug-block", type=int, default=-1,
                     help="诊断：打印该块是否被 final union / decode 检索选中")
+    ap.add_argument("--yarn-mscale", type=float, default=None,
+                    help="覆盖 YaRN mscale（默认自动 0.1*ln(f)+1；1.0=关闭）")
     ap.add_argument("--final-only-retr", action="store_true",
                     help="prefill 只在 final chunk 做检索打分（needle 服务提速，PPL 服务勿用）")
     ap.add_argument("--rank", type=int, default=4)
@@ -755,7 +760,7 @@ def main():
                final_union=args.final_union, decode_compress=args.decode_compress,
                pos_scale=args.pos_scale, ntk_scale=args.ntk_scale,
                final_only_retr=args.final_only_retr, yarn_factor=args.yarn_factor,
-               debug_block=args.debug_block)
+               debug_block=args.debug_block, yarn_mscale=args.yarn_mscale)
     print(f"[acn-v23] loading cards ...", flush=True)
     t0 = time.time()
     cards = Cards(args.cards, device=args.device, dtype=torch.float32)
@@ -773,7 +778,7 @@ def main():
     ENGINE = Engine(cards, tok, cfg, max_context=args.max_context, max_new=args.max_new,
                     decode_topk=args.decode_topk, pos_scale=args.pos_scale,
                     ntk_scale=args.ntk_scale, rebase=args.rebase, yarn_factor=args.yarn_factor,
-                    debug_block=args.debug_block)
+                    debug_block=args.debug_block, yarn_mscale=args.yarn_mscale)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"[acn-v23] listening http://{args.host}:{args.port}/v1", flush=True)
     srv.serve_forever()
