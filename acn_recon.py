@@ -28,11 +28,14 @@ class ReconEngine:
     """加载 v3 ckpt（PrefixEncoder + 0.5B LoRA），提供重建 token / 重建 L0 K/V。"""
 
     def __init__(self, cards: Cards, tok, ckpt: str, small_model: str,
-                 corpus_text: str, device: str = "cpu", max_entropy: float | None = None):
+                 corpus_text: str, device: str = "cpu", max_entropy: float | None = None,
+                 max_repeat: float | None = None, max_run: int | None = None):
         self.cards = cards
         self.tok = tok
         self.device = torch.device(device)
         self.max_entropy = max_entropy
+        self.max_repeat = max_repeat
+        self.max_run = max_run
         self.last_fallback = (0, 0)
         self.ck = torch.load(ckpt, map_location="cpu", weights_only=False)
         self.c = int(self.ck["c"])
@@ -99,12 +102,34 @@ class ReconEngine:
             return rid, torch.cat(ents, dim=0).reshape(-1)
         return rid
 
+    @staticmethod
+    def _repeat_stats(ids):
+        """块内重复度：distinct-2、重复 bigram 比例、最长连续相同 token run。"""
+        n = len(ids)
+        if n < 2:
+            return 1.0, 0.0, 1
+        bigr = [tuple(ids[i:i + 2]) for i in range(n - 1)]
+        distinct2 = len(set(bigr)) / len(bigr)
+        max_run = 1
+        cur = 1
+        for i in range(1, n):
+            if ids[i] == ids[i - 1]:
+                cur += 1
+                max_run = max(max_run, cur)
+            else:
+                cur = 1
+        return distinct2, 1.0 - distinct2, max_run
+
     @torch.no_grad()
-    def reconstruct_kv(self, ids: torch.Tensor, max_entropy: float | None = None):
+    def reconstruct_kv(self, ids: torch.Tensor, max_entropy: float | None = None,
+                       max_repeat: float | None = None, max_run: int | None = None):
         """重建 token 后重算 layer-0 K/V（位置 0..T-1，与训练/探针同口径）。
 
-        阀门：max_entropy 给定时按块（G=16）算平均香农熵，熵高于阈值的块回退为原 token
-        （即该块 K/V 用真实的，不重建）。T 不是 G 的倍数时尾部不足一块的 token 保持原样。
+        阀门（任一触发即回退为原 token，即该块 K/V 用真实的）：
+          - max_entropy：块平均香农熵高于阈值
+          - max_repeat：块内重复 bigram 比例高于阈值（崩坏特征：反复输出重复短语）
+          - max_run：块内最长连续相同 token run 高于阈值
+        T 不是 G 的倍数时尾部不足一块的 token 保持原样。
         """
         T = ids.shape[0]
         n = T // self.G
@@ -114,13 +139,29 @@ class ReconEngine:
         ids_blk = ids[:n * self.G]
         if max_entropy is None:
             max_entropy = self.max_entropy
-        if max_entropy is None:
+        if max_repeat is None:
+            max_repeat = getattr(self, "max_repeat", None)
+        if max_run is None:
+            max_run = getattr(self, "max_run", None)
+        if max_entropy is None and max_repeat is None and max_run is None:
             rid = self.reconstruct_ids(ids_blk)
             self.last_fallback = (0, n)
         else:
             rid, ent = self.reconstruct_ids(ids_blk, return_entropy=True)
-            ent_blk = ent.reshape(n, self.G).mean(1)              # [n] 每块平均熵
-            keep = ent_blk <= max_entropy                         # True=接受重建
+            rid_l = rid.reshape(n, self.G).tolist()
+            keep = []
+            for b in range(n):
+                ok = True
+                if max_entropy is not None and float(ent[b * self.G:(b + 1) * self.G].mean()) > max_entropy:
+                    ok = False
+                if ok and (max_repeat is not None or max_run is not None):
+                    distinct2, repeat, mrun = self._repeat_stats(rid_l[b])
+                    if max_repeat is not None and repeat > max_repeat:
+                        ok = False
+                    if max_run is not None and mrun > max_run:
+                        ok = False
+                keep.append(ok)
+            keep = torch.tensor(keep, dtype=torch.bool)
             orig = ids_blk.reshape(n, self.G)
             rid2 = rid.reshape(n, self.G).clone()
             rid2[~keep] = orig[~keep]

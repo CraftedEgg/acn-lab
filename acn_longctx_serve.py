@@ -143,6 +143,8 @@ def main():
                     default=r"D:\Users\Administrator\Documents\deepseek-harness\default-workspace\runs\ms_cache\Qwen\Qwen2___5-0___5B")
     ap.add_argument("--recon-corpus", default="data/corpus_wiki200k.txt")
     ap.add_argument("--recon-max-entropy", type=float, default=1.5)
+    ap.add_argument("--recon-max-repeat", type=float, default=0.0)
+    ap.add_argument("--recon-max-run", type=int, default=0)
     args = ap.parse_args()
 
     global MODEL_NAME, ENGINE
@@ -164,7 +166,9 @@ def main():
         print("[acn-longctx] loading recon engine ...", flush=True)
         recon = ReconEngine(cards, tok, args.recon_ckpt, args.recon_small_model, args.recon_corpus,
                             device=args.device,
-                            max_entropy=(args.recon_max_entropy if args.recon_max_entropy > 0 else None))
+                            max_entropy=(args.recon_max_entropy if args.recon_max_entropy > 0 else None),
+                            max_repeat=(args.recon_max_repeat if args.recon_max_repeat > 0 else None),
+                            max_run=(args.recon_max_run if args.recon_max_run > 0 else None))
         print(f"[acn-longctx] recon ready {time.time()-t0:.1f}s", flush=True)
     ENGINE = acn_serve.Engine(cards, tok, max_context=args.max_context, max_new=args.max_new,
                               attn_f=args.attn_f, cache_layers=args.cache_layers, recon=recon)

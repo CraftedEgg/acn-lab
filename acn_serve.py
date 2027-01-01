@@ -350,6 +350,10 @@ def main():
     ap.add_argument("--recon-corpus", default="data/corpus_wiki200k.txt")
     ap.add_argument("--recon-max-entropy", type=float, default=1.5,
                     help="重建阀门：块平均香农熵(nats)高于此值的块回退为真实 K/V；0=关闭（默认1.5=保守）")
+    ap.add_argument("--recon-max-repeat", type=float, default=0.0,
+                    help="重建阀门：块内重复 bigram 比例高于此值回退；0=关闭")
+    ap.add_argument("--recon-max-run", type=int, default=0,
+                    help="重建阀门：块内最长连续相同 token run 高于此值回退；0=关闭")
     args = ap.parse_args()
     global MODEL_NAME, ENGINE
     MODEL_NAME = args.model
@@ -367,7 +371,9 @@ def main():
         print("[acn-serve] loading recon engine ...", flush=True)
         t0 = time.time()
         recon = ReconEngine(cards, tok, args.recon_ckpt, args.recon_small_model, args.recon_corpus,
-                            max_entropy=(args.recon_max_entropy if args.recon_max_entropy > 0 else None))
+                            max_entropy=(args.recon_max_entropy if args.recon_max_entropy > 0 else None),
+                            max_repeat=(args.recon_max_repeat if args.recon_max_repeat > 0 else None),
+                            max_run=(args.recon_max_run if args.recon_max_run > 0 else None))
         print(f"[acn-serve] recon ready in {time.time()-t0:.1f}s", flush=True)
     ENGINE = Engine(cards, tok, max_context=args.max_context, max_new=args.max_new,
                     attn_f=args.attn_f, cache_layers=args.cache_layers, recon=recon)
