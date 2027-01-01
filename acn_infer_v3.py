@@ -98,16 +98,41 @@ class Cards:
     def rms(self, x, w):
         return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * w
 
-    def rope(self, x, pos, ntk_scale=1.0):
-        """RoPE。ntk_scale>1: NTK-aware 缩放——theta 变大→波长拉长→远位置不卷绕。
-        （v30 的 theta/ntk_scale 方向反了，v31 修正为 theta*ntk_scale）
-        pos: [T] float，支持 PI 压缩值。chunk 调用时 pos 为该 chunk 的子段。"""
+    def rope(self, x, pos, ntk_scale=1.0, yarn_factor=1.0):
+        """RoPE。三种模式：
+          - 默认 (ntk_scale=1, yarn_factor=1)：原样
+          - ntk_scale>1：NTK-aware theta 缩放（theta*scale）
+          - yarn_factor>1：YaRN（NTK-by-parts 频率插值 + mscale，Qwen2.5 官方 128k 配方）
+        pos: [T] float，支持 PI 压缩值。"""
         hd = self.hd
-        base = self.theta * ntk_scale   # NTK: theta 变大 = 波长拉长 = 外推
-        inv = 1.0 / (base ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
+        if yarn_factor and yarn_factor > 1.0:
+            factor = float(yarn_factor)
+            base = self.theta
+            orig_max = 32768.0
+            beta_fast, beta_slow = 32.0, 1.0
+
+            def _corr_dim(num_rot):
+                return (hd * math.log(orig_max / (num_rot * 2.0 * math.pi))) / (2.0 * math.log(base))
+
+            low = max(int(math.floor(_corr_dim(beta_fast))), 0)
+            high = min(int(math.ceil(_corr_dim(beta_slow))), hd - 1)
+            idx = torch.arange(0, hd, 2, device=x.device, dtype=torch.float32)
+            inv_freq = 1.0 / (base ** (idx / hd))
+            inv_interp = inv_freq / factor
+            n = hd // 2
+            ramp = torch.clamp(
+                (torch.arange(n, device=x.device, dtype=torch.float32) - low) / max(high - low, 1e-3),
+                0.0, 1.0)
+            inv = (1.0 - ramp) * inv_freq + ramp * inv_interp
+            mscale = 0.1 * math.log(factor) + 1.0
+        else:
+            base = self.theta * ntk_scale   # NTK: theta 变大 = 波长拉长 = 外推
+            inv = 1.0 / (base ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
+            mscale = 1.0
         freqs = torch.outer(pos.to(torch.float32), inv)
         emb = torch.cat([freqs, freqs], dim=-1)
-        cos, sin = emb.cos().to(x.dtype), emb.sin().to(x.dtype)
+        cos = emb.cos().to(x.dtype) * mscale
+        sin = emb.sin().to(x.dtype) * mscale
         half = hd // 2
         x1, x2 = x[..., :half], x[..., half:]
         rot = torch.cat([-x2, x1], dim=-1)

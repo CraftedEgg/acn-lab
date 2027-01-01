@@ -37,13 +37,34 @@ class MockCards:
     def rms(self, x, w):
         return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * w
 
-    def rope(self, x, pos, ntk_scale=1.0):
+    def rope(self, x, pos, ntk_scale=1.0, yarn_factor=1.0):
         hd = self.hd
-        base = self.theta * ntk_scale
-        inv = 1.0 / (base ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
+        if yarn_factor and yarn_factor > 1.0:
+            factor = float(yarn_factor)
+            base = self.theta
+            orig_max = 32768.0
+            beta_fast, beta_slow = 32.0, 1.0
+            def _corr_dim(num_rot):
+                return (hd * math.log(orig_max / (num_rot * 2.0 * math.pi))) / (2.0 * math.log(base))
+            low = max(int(math.floor(_corr_dim(beta_fast))), 0)
+            high = min(int(math.ceil(_corr_dim(beta_slow))), hd - 1)
+            idx = torch.arange(0, hd, 2, device=x.device, dtype=torch.float32)
+            inv_freq = 1.0 / (base ** (idx / hd))
+            inv_interp = inv_freq / factor
+            n = hd // 2
+            ramp = torch.clamp(
+                (torch.arange(n, device=x.device, dtype=torch.float32) - low) / max(high - low, 1e-3),
+                0.0, 1.0)
+            inv = (1.0 - ramp) * inv_freq + ramp * inv_interp
+            mscale = 0.1 * math.log(factor) + 1.0
+        else:
+            base = self.theta * ntk_scale
+            inv = 1.0 / (base ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
+            mscale = 1.0
         freqs = torch.outer(pos.to(torch.float32), inv)
         emb = torch.cat([freqs, freqs], dim=-1)
-        cos, sin = emb.cos().to(x.dtype), emb.sin().to(x.dtype)
+        cos = emb.cos().to(x.dtype) * mscale
+        sin = emb.sin().to(x.dtype) * mscale
         half = hd // 2
         x1, x2 = x[..., :half], x[..., half:]
         rot = torch.cat([-x2, x1], dim=-1)
@@ -103,5 +124,31 @@ logits_b, _ = prefill_v23(ids[:1024], cards, chunk=1024, sink=16, cardG=64, topk
 diff = (logits_a - logits_b).abs().max().item()
 print("[6] streaming vs batch max logit diff = %.6f" % diff)
 assert diff < 0.35, "streaming/batch mismatch too large"
+
+# rebase decode 路径（Landmark 重基）
+logits_r, state_r = prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=16,
+                                exact=True, sel_mode="global", final_union=True)
+assert state_r[0].get("recent_raw") is not None, "recent_raw missing"
+assert "K_raw" in state_r[0]["cache"], "K_raw missing in cache"
+lg_r = decode_step_v23(tid, T, cards, state_r, decode_topk=8, rebase=True)
+assert lg_r.shape == (1, 1000)
+# 多步 rebase（recent_raw 滑窗 + 每步重选块）
+for step in range(3):
+    tid2 = int(torch.argmax(lg_r[0]))
+    lg_r = decode_step_v23(tid2, T + 1 + step, cards, state_r, decode_topk=8, rebase=True)
+print("[7] rebase decode 4 steps OK")
+
+# rebase=False 路径回归（K_raw 不应影响原行为）
+lg_n = decode_step_v23(tid, T, cards, state_r, decode_topk=8, rebase=False)
+assert lg_n.shape == (1, 1000)
+print("[8] non-rebase decode still OK")
+
+# YaRN 路径
+logits_y, state_y = prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=16,
+                                exact=True, sel_mode="global", final_union=True,
+                                yarn_factor=2.0)
+lg_y = decode_step_v23(tid, T, cards, state_y, decode_topk=8, yarn_factor=2.0)
+assert lg_y.shape == (1, 1000)
+print("[9] yarn_factor=2 prefill+decode OK")
 
 print("SMOKE OK")

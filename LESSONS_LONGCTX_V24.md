@@ -81,6 +81,13 @@
 | **hybrid 终判** | 熵加权保 needle token 精确 + 干草堆 SVD 也死：attention 软投票中 56 个"有点错"的票淹没 8 个"完全对"的票 | |
 | v29 PI 64k | pos_scale=0.5 → 答案崩 '1'/''（PI 把近距离精度也压了） | `v29-run1` |
 | v29 PI 128k | rope() OOM（全 T 一次性算 RoPE = 3GB 临时变量） | `v29-run1` |
+| v30 NTK 方向写反 | theta/scale 把波长压短（远位置卷更凶）→ 64k 答案 '1234567891011121'；正确方向 theta*scale | `v30-run1` |
+| v30 128k OOM 真因 | 不在 rope——`o`/`k2`/`v2` 全 T 张量（各 786MB fp32）；chunked rope 救不了 | `v30-run1` |
+| **v31 修复** | NTK 改 theta*scale + exact 路径流式 prefill（逐 chunk 注意力就地写 H，全层只存 fp16 块列表，mock 冒烟流式 vs 批式 diff=0） | |
+| v31 结果 | 128k 跑完不 OOM（流式根治）✓；32k ctl 双过 ✓；NTK2/NTK4 质量仍挂（'9'/'12'） | `v31-run1` |
+| v32 v1 | rebase 全空答案——`S=sink_raw.shape[2]` 误取 hd=128（应为 shape[1]=16）；**mock hd=16==sink=16 撞车没抓住** → **mock 参数必须故意错开** | `v32-run1` |
+| v32b（修 shape 后） | 64k/128k 全崩（''/'```'/'1.'）——**混杂实验**：PI(0.5/0.25)+final-only-retr+rebase 同时改，不能归因于 rebase | `v32-run1` |
+| v33（YaRN） | 实现 Qwen2.5 官方 YaRN（NTK-by-parts 频率插值+mscale，theta=1e6, orig_max=32768, beta_fast=32/beta_slow=1）；测 64k plain / 64k yarn2 / 128k yarn4 / 64k yarn2+rebase | `v33-run1` |
 | **有损 KV 压缩总结** | 五条路全死（SVD×2 + 训练×2 + healing + hybrid）；attention 软投票对任何 K/V 近似零容忍；只有 int8（近无损 2×）能过 | |
 | **认知修正** | v22 topk=128 = per-head 并集 ≈97% 块 = **近似全量注意力**；此前"3.5× 削减"是误读 | v25 分析 |
 | 无检索压缩（win/card/topk卡） | 32k PPL +4.19%~+6.65%，needle 全挂 | v10b–v13 |

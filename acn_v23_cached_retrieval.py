@@ -193,7 +193,8 @@ def expand_blocks(cache, sel, nh):
 @torch.no_grad()
 def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 rank=4, exact=False, keep_layers=False, ppl_last=0, sel_mode="union",
-                final_union=False, decode_compress="none", pos_scale=1.0, ntk_scale=1.0):
+                final_union=False, decode_compress="none", pos_scale=1.0, ntk_scale=1.0,
+                final_only_retr=False, yarn_factor=1.0):
     """返回 (last_logits, decode_state)；ppl_last>0 时返回最后 ppl_last 个位置的 logits。
 
     pos_scale<1.0：PI 位置压缩。ntk_scale>1：NTK-aware theta 缩放（保近距离精度）。
@@ -212,9 +213,11 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
             # ---- 流式路径（v31：任意 T 不 OOM）----
             # 逐 chunk：x/q/k/v 局部算，K/V 只留 fp16 块列表，注意力就地写回 H。
             # 等价于批式计算（层内各 chunk 的 H 行互不依赖）。
-            k_blocks, v_blocks, kt_list = [], [], []
+            k_blocks, v_blocks, kt_list, kraw_blocks = [], [], [], []
             sink_kv = None
+            sink_raw = None
             recent_kv = None
+            recent_raw = None
             recent = min(chunk, T)
             for cs in range(0, T, chunk):
                 ce = min(cs + chunk, T)
@@ -224,20 +227,27 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 qc = (xc @ w["wq"].T + w["bq"]).view(1, Lc, cards.nh, cards.hd).transpose(1, 2)
                 kc = (xc @ w["wk"].T + w["bk"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
                 vc = (xc @ w["wv"].T + w["bv"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
-                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale), cards.rope(kc, pos_c, ntk_scale=ntk_scale)
+                kc_raw = kc.clone()   # RoPE 前，rebase 展开用
+                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor), cards.rope(kc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
                 nb_here = Lc // cardG
                 kb3 = kc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
                 vb3 = vc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
+                kraw3 = kc_raw[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
                 for b in range(nb_here):
                     k_blocks.append(kb3[:, b].half())
                     v_blocks.append(vb3[:, b].half())
                     kt_list.append(kb3[:, b, -1, :].half())
+                    kraw_blocks.append(kraw3[:, b].half())
                 if sink_kv is None:
                     sink_kv = (kc[:, :, :sink].repeat_interleave(rep, 1).half().clone(),
                                vc[:, :, :sink].repeat_interleave(rep, 1).half().clone())
+                    sink_raw = (kc_raw[:, :, :sink].repeat_interleave(rep, 1)[0].half().clone(),
+                                vc[:, :, :sink].repeat_interleave(rep, 1)[0].half().clone())
                 if ce >= T:
                     recent_kv = (kc[:, :, -recent:].repeat_interleave(rep, 1).half().clone(),
                                  vc[:, :, -recent:].repeat_interleave(rep, 1).half().clone())
+                    recent_raw = (kc_raw[:, :, -recent:].repeat_interleave(rep, 1)[0].half().clone(),
+                                  vc[:, :, -recent:].repeat_interleave(rep, 1)[0].half().clone())
                 qs = qc.float()
                 kw = kc.repeat_interleave(rep, 1).float()
                 vw = vc.repeat_interleave(rep, 1).float()
@@ -249,7 +259,9 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                     parts.append(((qs @ sink_kv[0].float().transpose(-1, -2)) * scale,
                                   sink_kv[1].float()))
                     nb = cs // cardG
-                    if nb > 1 and topk > 0:
+                    # final_only_retr：中间 chunk 跳过检索打分（needle 召回在 final chunk + decode，
+                    # 中间打分是 prefill 最大开销 O(T²/G)，32k 以上砍掉省一半以上 prefill 时间）
+                    if nb > 1 and topk > 0 and (not final_only_retr or ce >= T):
                         rep_k = torch.stack(kt_list[:nb]).float().permute(1, 0, 2) \
                                     .repeat_interleave(rep, 0).unsqueeze(0)          # [1,nh,nb,hd]
                         use_union = (sel_mode == "union") or (final_union and ce >= T)
@@ -287,8 +299,10 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                      "K_tail": torch.stack(kt_list).permute(1, 0, 2)
                                      .repeat_interleave(rep, 0).unsqueeze(0),        # [1,nh,nb,hd] fp16
                      "K": torch.stack(k_blocks).permute(1, 0, 2, 3),                 # [nkv,nb,G,hd] fp16
-                     "V": torch.stack(v_blocks).permute(1, 0, 2, 3)}
-            decode_state[l] = {"sink": sink_kv, "recent": recent_kv, "cache": cache}
+                     "V": torch.stack(v_blocks).permute(1, 0, 2, 3),
+                     "K_raw": torch.stack(kraw_blocks).permute(1, 0, 2, 3)}          # [nkv,nb,G,hd] RoPE 前
+            decode_state[l] = {"sink": sink_kv, "recent": recent_kv, "cache": cache,
+                               "sink_raw": sink_raw, "recent_raw": recent_raw}
         else:
             x = cards.rms(H, w["n1"])
             # 按 chunk 算 q/k/v + rope（消 128k rope OOM）
@@ -302,7 +316,7 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 qc = (xc @ w["wq"].T + w["bq"]).view(1, -1, cards.nh, cards.hd).transpose(1, 2)
                 kc = (xc @ w["wk"].T + w["bk"]).view(1, -1, cards.nkv, cards.hd).transpose(1, 2)
                 vc = (xc @ w["wv"].T + w["bv"]).view(1, -1, cards.nkv, cards.hd).transpose(1, 2)
-                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale), cards.rope(kc, pos_c, ntk_scale=ntk_scale)
+                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor), cards.rope(kc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
                 q_chunks.append(qc)
                 k_full[:, :, cs:ce, :] = kc
                 v_full[:, :, cs:ce, :] = vc
@@ -409,41 +423,98 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
 
 @torch.no_grad()
 def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_topk=16,
-                    pos_scale=1.0, ntk_scale=1.0):
-    """单步解码。pos_scale/ntk_scale 与 prefill 一致。"""
+                    pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0):
+    """单步解码。pos_scale/ntk_scale 与 prefill 一致。
+
+    rebase=True（Landmark 式）：全部 K 在局部坐标系重旋转——
+      检索块 local 0..Ls-1，recent local Ls..，sink 最后，query 与 recent 末端同位。
+      K_tail 打分仍用全局 RoPE（选择与几何解耦）。V 不受 RoPE 影响，无需处理。
+    """
     H = cards.embed[tid].view(1, 1, cards.D)
     pos = torch.tensor([pos_t * pos_scale], device=H.device, dtype=torch.float32)
     scale = 1.0 / math.sqrt(cards.hd)
     rep = cards.nh // cards.nkv
+    # 先收集各层 rebase 所需信息（Ls 各层相同：同一 sel 逻辑、同一 cache 形状）
     for l in range(cards.L):
         w = cards.layer(l)
         x = cards.rms(H, w["n1"])
         q = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)
         k = (x @ w["wk"].T + w["bk"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
         v = (x @ w["wv"].T + w["bv"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
-        q, k = cards.rope(q, pos, ntk_scale=ntk_scale), cards.rope(k, pos, ntk_scale=ntk_scale)
+        q, k = cards.rope(q, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor), cards.rope(k, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
+        q_raw = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)  # RoPE 前
         st = decode_state[l]
+        # --- recent 滑窗（存 rope 后 K 供 rebase=False；raw 供 rebase=True）---
+        if rebase and st.get("recent_raw") is not None:
+            rkr, rvr = st["recent_raw"]
+            rkr = torch.cat([rkr, k.repeat_interleave(rep, 1)[0].half()], dim=1)
+            rvr = torch.cat([rvr, v.repeat_interleave(rep, 1)[0].half()], dim=1)
+            if rkr.shape[1] > recent_max:
+                rkr, rvr = rkr[:, -recent_max:], rvr[:, -recent_max:]
+            st["recent_raw"] = (rkr, rvr)
+            R = rkr.shape[1]
         rk, rv = st["recent"]
         rk = torch.cat([rk, k.repeat_interleave(rep, 1).half()], dim=2)
         rv = torch.cat([rv, v.repeat_interleave(rep, 1).half()], dim=2)
         if rk.shape[2] > recent_max:
             rk, rv = rk[:, :, -recent_max:], rv[:, :, -recent_max:]
         st["recent"] = (rk, rv)
-        parts = [(rk.float(), rv.float())]
-        ks, vs = st["sink"]
-        parts.append((ks.float(), vs.float()))
-        cache = st.get("cache")
-        if cache is not None and decode_topk > 0:
-            kt = cache["K_tail"].float()                      # [1,nh,nb,hd]
-            nb = kt.shape[2]
-            scq = (q @ kt.transpose(-1, -2)) * scale          # [1,nh,1,nb]
-            kk_ = min(decode_topk, nb)
-            idx = torch.topk(scq[0, :, 0, :], kk_, dim=-1).indices.reshape(-1)
-            sel = sorted({int(x) for x in idx.tolist()})
-            Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
-            if Ksel is not None:
-                parts.append((Ksel.repeat_interleave(rep, 1).float(),
-                              Vsel.repeat_interleave(rep, 1).float()))
+        if rebase and st.get("recent_raw") is not None:
+            R = st["recent_raw"][0].shape[1]
+            # 局部坐标系：检索块 0..Ls-1，recent Ls..Ls+R-1，sink 最后
+            cache = st.get("cache")
+            sel = []
+            Ls = 0
+            if cache is not None and decode_topk > 0:
+                kt = cache["K_tail"].float()
+                nb = kt.shape[2]
+                scq = (q @ kt.transpose(-1, -2)) * scale
+                kk_ = min(decode_topk, nb)
+                idx = torch.topk(scq[0, :, 0, :], kk_, dim=-1).indices.reshape(-1)
+                sel = sorted({int(x) for x in idx.tolist()})
+            kraw = cache.get("K_raw") if cache is not None else None
+            if sel and kraw is not None:
+                Kraw = torch.cat([kraw[:, b] for b in sel], dim=1)            # [nkv,Ls,hd] fp16
+                Vsel = torch.cat([cache["V"][:, b] for b in sel], dim=1)
+                Ls = Kraw.shape[1]
+                pos_sel = torch.arange(Ls, device=H.device, dtype=torch.float32)
+                Krep = Kraw.repeat_interleave(rep, 0).float()                 # [nh,Ls,hd]
+                Ksel = cards.rope(Krep.view(1, cards.nh, Ls, cards.hd),
+                                  pos_sel, ntk_scale=ntk_scale, yarn_factor=yarn_factor)[0]            # [nh,Ls,hd]
+                parts = [(Ksel.unsqueeze(0),
+                          Vsel.repeat_interleave(rep, 0).float().unsqueeze(0))]  # [1,nh,Ls,hd]
+                p0 = Ls
+            else:
+                parts = []
+                p0 = 0
+            pos_rec = torch.arange(p0, p0 + R, device=H.device, dtype=torch.float32)
+            Kr = st["recent_raw"][0].float()                                  # [nh,R,hd]
+            Kr = cards.rope(Kr.view(1, cards.nh, R, cards.hd), pos_rec, ntk_scale=ntk_scale, yarn_factor=yarn_factor)[0]
+            parts.append((Kr.unsqueeze(0), st["recent_raw"][1].float().unsqueeze(0)))
+            S = st["sink_raw"][0].shape[1]
+            pos_snk = torch.arange(p0 + R, p0 + R + S, device=H.device, dtype=torch.float32)
+            Ks = st["sink_raw"][0].float()
+            Ks = cards.rope(Ks.view(1, cards.nh, S, cards.hd), pos_snk, ntk_scale=ntk_scale, yarn_factor=yarn_factor)[0]
+            parts.append((Ks.unsqueeze(0), st["sink_raw"][1].float().unsqueeze(0)))
+            # query 用 raw 重旋转到 recent 末端局部位置（与自己 K 同位）
+            q_local = torch.tensor([p0 + R - 1], device=H.device, dtype=torch.float32)
+            q = cards.rope(q_raw, q_local, ntk_scale=ntk_scale, yarn_factor=yarn_factor)
+        else:
+            parts = [(rk.float(), rv.float())]
+            ks, vs = st["sink"]
+            parts.append((ks.float(), vs.float()))
+            cache = st.get("cache")
+            if cache is not None and decode_topk > 0:
+                kt = cache["K_tail"].float()                      # [1,nh,nb,hd]
+                nb = kt.shape[2]
+                scq = (q @ kt.transpose(-1, -2)) * scale          # [1,nh,1,nb]
+                kk_ = min(decode_topk, nb)
+                idx = torch.topk(scq[0, :, 0, :], kk_, dim=-1).indices.reshape(-1)
+                sel = sorted({int(x) for x in idx.tolist()})
+                Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
+                if Ksel is not None:
+                    parts.append((Ksel.repeat_interleave(rep, 1).float(),
+                                  Vsel.repeat_interleave(rep, 1).float()))
         allK = torch.cat([p[0] for p in parts], dim=2)
         allV = torch.cat([p[1] for p in parts], dim=2)
         sc = (q @ allK.transpose(-1, -2)) * scale
@@ -497,12 +568,14 @@ def build_chat_text(messages):
 
 class Engine:
     def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16,
-                 pos_scale=1.0, ntk_scale=1.0):
+                 pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0):
         self.cards, self.tok, self.cfg = cards, tok, cfg
         self.max_context, self.max_new = max_context, max_new
         self.decode_topk = decode_topk
         self.pos_scale = pos_scale
         self.ntk_scale = ntk_scale
+        self.rebase = rebase
+        self.yarn_factor = yarn_factor
         self.lock = threading.Lock()
 
     def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40):
@@ -532,7 +605,9 @@ class Engine:
                 logits = decode_step_v23(tid, pos - 1, self.cards, state,
                                          decode_topk=self.decode_topk,
                                          pos_scale=self.pos_scale,
-                                         ntk_scale=self.ntk_scale)
+                                         ntk_scale=self.ntk_scale,
+                                         rebase=self.rebase,
+                                         yarn_factor=self.yarn_factor)
             yield ("finish", {"finish_reason": finish, "prompt_tokens": n_prompt,
                               "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
                               "total_s": round(time.time() - t0, 2), "cfg": self.cfg})
@@ -643,6 +718,12 @@ def main():
                     help="位置压缩比(PI)。32k模型跑128k用0.256 (=32768/128000)")
     ap.add_argument("--ntk-scale", type=float, default=1.0,
                     help="NTK-aware theta缩放。2×外推用2，4×外推用4")
+    ap.add_argument("--rebase", action="store_true",
+                    help="decode Landmark 重基：检索块/recent/sink 局部坐标系重旋转")
+    ap.add_argument("--yarn-factor", type=float, default=1.0,
+                    help="YaRN 外推因子(Qwen2.5 官方: 64k→2, 128k→4)")
+    ap.add_argument("--final-only-retr", action="store_true",
+                    help="prefill 只在 final chunk 做检索打分（needle 服务提速，PPL 服务勿用）")
     ap.add_argument("--rank", type=int, default=4)
     ap.add_argument("--exact", action="store_true", help="禁用 SVD，存精确块")
     ap.add_argument("--ppl-only", action="store_true")
@@ -658,7 +739,8 @@ def main():
     cfg = dict(chunk=args.chunk, sink=args.sink, cardG=args.cardG, topk=args.topk,
                rank=args.rank, exact=args.exact, sel_mode=args.sel_mode,
                final_union=args.final_union, decode_compress=args.decode_compress,
-               pos_scale=args.pos_scale, ntk_scale=args.ntk_scale)
+               pos_scale=args.pos_scale, ntk_scale=args.ntk_scale,
+               final_only_retr=args.final_only_retr, yarn_factor=args.yarn_factor)
     print(f"[acn-v23] loading cards ...", flush=True)
     t0 = time.time()
     cards = Cards(args.cards, device=args.device, dtype=torch.float32)
@@ -675,7 +757,7 @@ def main():
 
     ENGINE = Engine(cards, tok, cfg, max_context=args.max_context, max_new=args.max_new,
                     decode_topk=args.decode_topk, pos_scale=args.pos_scale,
-                    ntk_scale=args.ntk_scale)
+                    ntk_scale=args.ntk_scale, rebase=args.rebase, yarn_factor=args.yarn_factor)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"[acn-v23] listening http://{args.host}:{args.port}/v1", flush=True)
     srv.serve_forever()
