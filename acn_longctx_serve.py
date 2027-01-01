@@ -24,7 +24,13 @@ IM_END, EOT = 151645, 151643
 
 
 def prefill_stream_lm(ids, cards, kv, attn_f, cache_layers, recon=None,
-                      chunk=1024, sink=16, G=16, kv_dtype=torch.float16):
+                      chunk=1024, sink=16, G=16, kv_dtype=torch.float16,
+                      svd=None):
+    """流式记忆 prefill。
+
+    svd=None           : 旧历史用块卡（G token 一张卡，K=块尾K、V=块内均值）
+    svd=(G_svd, rank)  : 旧历史用逐块 SVD 压缩（每块存自己的基，运行时重建），近似无损、压缩比 G_svd*hd/(rank*(G_svd+hd))
+    """
     T = ids.shape[0]
     H = cards.embed[ids].unsqueeze(0)
     pos = torch.arange(T, device=H.device)
@@ -62,12 +68,35 @@ def prefill_stream_lm(ids, cards, kv, attn_f, cache_layers, recon=None,
                 vs = v2[:, :, :sink]
                 scs = (qs @ ks.transpose(-1, -2)) * scale
                 parts.append((scs, vs))
-                ncards = start // G
-                if ncards > 1:
-                    kt = k2[:, :, G - 1::G][:, :, 1:ncards]
-                    vv = v2[:, :, G:ncards * G].reshape(1, cards.nh, ncards - 1, G, cards.hd).mean(3)
-                    scc = (qs @ kt.transpose(-1, -2)) * scale
-                    parts.append((scc, vv))
+                if svd is None:
+                    ncards = start // G
+                    if ncards > 1:
+                        kt = k2[:, :, G - 1::G][:, :, 1:ncards]
+                        vv = v2[:, :, G:ncards * G].reshape(1, cards.nh, ncards - 1, G, cards.hd).mean(3)
+                        scc = (qs @ kt.transpose(-1, -2)) * scale
+                        parts.append((scc, vv))
+                else:
+                    # 逐块 SVD：旧历史按 G_svd 分块，每块用“自己块的 SVD 基”重建（当前 chunk 之前的块）
+                    Gs, rank = svd
+                    nb = start // Gs
+                    if nb > 0:
+                        segs_k = []
+                        segs_v = []
+                        for b in range(nb):
+                            s0, s1 = b * Gs, min((b + 1) * Gs, start)
+                            kk = k2[:, :, s0:s1].float()
+                            vv_ = v2[:, :, s0:s1].float()
+                            U, S, Vt = torch.linalg.svd(kk, full_matrices=False)
+                            r = min(rank, S.shape[-1])
+                            kk_hat = torch.einsum("hgr,hr,hrd->hgd", U[..., :r], S[..., :r], Vt[..., :r, :])
+                            U, S, Vt = torch.linalg.svd(vv_, full_matrices=False)
+                            vv_hat = torch.einsum("hgr,hr,hrd->hgd", U[..., :r], S[..., :r], Vt[..., :r, :])
+                            segs_k.append(kk_hat.to(q.dtype))
+                            segs_v.append(vv_hat.to(q.dtype))
+                        kt = torch.cat(segs_k, dim=2)
+                        vt = torch.cat(segs_v, dim=2)
+                        scc = (qs @ kt.transpose(-1, -2)) * scale
+                        parts.append((scc, vt))
             m = torch.stack([p[0].amax(-1) for p in parts], 0).amax(0)
             Z = 0.0
             acc = 0.0
@@ -151,15 +180,22 @@ def main():
     ap.add_argument("--recon-max-entropy", type=float, default=1.5)
     ap.add_argument("--recon-max-repeat", type=float, default=0.0)
     ap.add_argument("--recon-max-run", type=int, default=0)
+    ap.add_argument("--svd", default="", help="逐块 SVD 压缩旧历史：'G:rank'，如 '128:4'（空=用块卡）")
     args = ap.parse_args()
 
     global MODEL_NAME, ENGINE
     acn_serve.MODEL_NAME = args.model
     torch.set_num_threads(args.threads)
 
+    svd = None
+    if args.svd:
+        gs, rk = args.svd.split(":")
+        svd = (int(gs), int(rk))
+
     kv_dtype = torch.float16 if args.kv_dtype == "fp16" else torch.float32
     acn_serve.prefill_lm = lambda ids, cards, kv, attn_f, cache_layers, recon=None: prefill_stream_lm(
-        ids, cards, kv, attn_f, cache_layers, recon, chunk=args.chunk, sink=args.sink, G=args.G, kv_dtype=kv_dtype)
+        ids, cards, kv, attn_f, cache_layers, recon, chunk=args.chunk, sink=args.sink, G=args.G,
+        kv_dtype=kv_dtype, svd=svd)
     acn_serve.decode_step_lm = decode_step_stream
 
     print(f"[acn-longctx] loading cards from {args.cards} ...", flush=True)
