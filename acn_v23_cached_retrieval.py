@@ -288,6 +288,22 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                         last_sel = sel
                     else:
                         last_sel = []
+                if debug_block >= 0 and ce >= T and l in (0, 13, 27):
+                    try:
+                        aw_p = torch.softmax(
+                            torch.cat([p[0][:, :, -1:, :] for p in parts], dim=-1), dim=-1)
+                        off = Lc + (sink if cs > 0 else 0)
+                        if debug_block in last_sel:
+                            ii = last_sel.index(debug_block)
+                            s0 = off + ii * cardG
+                            mass = float(aw_p[0, :, 0, s0:s0 + cardG].sum(-1).mean())
+                            print(f"[dbg] pf-final l={l} needle_mass={mass:.5f} sel_len={len(last_sel)}",
+                                  flush=True)
+                        else:
+                            print(f"[dbg] pf-final l={l} needle_not_in_sel sel_len={len(last_sel)}",
+                                  flush=True)
+                    except Exception as e:
+                        print("[dbg] pf err", repr(e)[:120], flush=True)
                 m = torch.stack([p[0].amax(-1) for p in parts], 0).amax(0)
                 Z = 0.0
                 acc = 0.0
