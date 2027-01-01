@@ -194,7 +194,7 @@ def expand_blocks(cache, sel, nh):
 def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 rank=4, exact=False, keep_layers=False, ppl_last=0, sel_mode="union",
                 final_union=False, decode_compress="none", pos_scale=1.0, ntk_scale=1.0,
-                final_only_retr=False, yarn_factor=1.0):
+                final_only_retr=False, yarn_factor=1.0, debug_block=-1):
     """返回 (last_logits, decode_state)；ppl_last>0 时返回最后 ppl_last 个位置的 logits。
 
     pos_scale<1.0：PI 位置压缩。ntk_scale>1：NTK-aware theta 缩放（保近距离精度）。
@@ -274,6 +274,11 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                             score = ((qs @ rep_k.transpose(-1, -2)) * scale).mean(dim=(1, 2))[0]
                             sel = [int(x) for x in torch.topk(score, min(topk, nb), dim=-1).indices.tolist()]
                             sel = [x for x in sel if 0 <= x < nb]
+                        if debug_block >= 0 and ce >= T:
+                            chk = [b for b in (debug_block - 1, debug_block, debug_block + 1) if 0 <= b < nb]
+                            hits = [b for b in chk if b in sel]
+                            print(f"[dbg] final-chunk l={l} nb={nb} sel_len={len(sel)} hits={hits} chk={chk}",
+                                  flush=True)
                         if sel:
                             Ksel = torch.cat([k_blocks[b] for b in sel], dim=1) \
                                        .repeat_interleave(rep, 0).float().unsqueeze(0)   # [1,nh,Ls,hd]
@@ -423,7 +428,8 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
 
 @torch.no_grad()
 def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_topk=16,
-                    pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0):
+                    pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0,
+                    debug_block=-1):
     """单步解码。pos_scale/ntk_scale 与 prefill 一致。
 
     rebase=True（Landmark 式）：全部 K 在局部坐标系重旋转——
@@ -511,6 +517,10 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
                 kk_ = min(decode_topk, nb)
                 idx = torch.topk(scq[0, :, 0, :], kk_, dim=-1).indices.reshape(-1)
                 sel = sorted({int(x) for x in idx.tolist()})
+                if debug_block >= 0 and l == 0:
+                    chk = [b for b in (debug_block - 1, debug_block, debug_block + 1) if 0 <= b < nb]
+                    hits = [b for b in chk if b in sel]
+                    print(f"[dbg] decode pos={pos_t} l=0 sel_len={len(sel)} hits={hits} chk={chk}", flush=True)
                 Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
                 if Ksel is not None:
                     parts.append((Ksel.repeat_interleave(rep, 1).float(),
@@ -568,7 +578,7 @@ def build_chat_text(messages):
 
 class Engine:
     def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16,
-                 pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0):
+                 pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0, debug_block=-1):
         self.cards, self.tok, self.cfg = cards, tok, cfg
         self.max_context, self.max_new = max_context, max_new
         self.decode_topk = decode_topk
@@ -576,6 +586,7 @@ class Engine:
         self.ntk_scale = ntk_scale
         self.rebase = rebase
         self.yarn_factor = yarn_factor
+        self.debug_block = debug_block
         self.lock = threading.Lock()
 
     def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40):
@@ -607,7 +618,8 @@ class Engine:
                                          pos_scale=self.pos_scale,
                                          ntk_scale=self.ntk_scale,
                                          rebase=self.rebase,
-                                         yarn_factor=self.yarn_factor)
+                                         yarn_factor=self.yarn_factor,
+                                         debug_block=self.debug_block)
             yield ("finish", {"finish_reason": finish, "prompt_tokens": n_prompt,
                               "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
                               "total_s": round(time.time() - t0, 2), "cfg": self.cfg})
@@ -722,6 +734,8 @@ def main():
                     help="decode Landmark 重基：检索块/recent/sink 局部坐标系重旋转")
     ap.add_argument("--yarn-factor", type=float, default=1.0,
                     help="YaRN 外推因子(Qwen2.5 官方: 64k→2, 128k→4)")
+    ap.add_argument("--debug-block", type=int, default=-1,
+                    help="诊断：打印该块是否被 final union / decode 检索选中")
     ap.add_argument("--final-only-retr", action="store_true",
                     help="prefill 只在 final chunk 做检索打分（needle 服务提速，PPL 服务勿用）")
     ap.add_argument("--rank", type=int, default=4)
@@ -740,7 +754,8 @@ def main():
                rank=args.rank, exact=args.exact, sel_mode=args.sel_mode,
                final_union=args.final_union, decode_compress=args.decode_compress,
                pos_scale=args.pos_scale, ntk_scale=args.ntk_scale,
-               final_only_retr=args.final_only_retr, yarn_factor=args.yarn_factor)
+               final_only_retr=args.final_only_retr, yarn_factor=args.yarn_factor,
+               debug_block=args.debug_block)
     print(f"[acn-v23] loading cards ...", flush=True)
     t0 = time.time()
     cards = Cards(args.cards, device=args.device, dtype=torch.float32)
@@ -757,7 +772,8 @@ def main():
 
     ENGINE = Engine(cards, tok, cfg, max_context=args.max_context, max_new=args.max_new,
                     decode_topk=args.decode_topk, pos_scale=args.pos_scale,
-                    ntk_scale=args.ntk_scale, rebase=args.rebase, yarn_factor=args.yarn_factor)
+                    ntk_scale=args.ntk_scale, rebase=args.rebase, yarn_factor=args.yarn_factor,
+                    debug_block=args.debug_block)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"[acn-v23] listening http://{args.host}:{args.port}/v1", flush=True)
     srv.serve_forever()
