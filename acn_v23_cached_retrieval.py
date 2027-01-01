@@ -688,11 +688,6 @@ class Engine:
                     if st1 and st1.get("final_sel"):
                         for b in st1["final_sel"]:
                             sel_count[b] = sel_count.get(b, 0) + 1
-                del state1
-                try:
-                    torch.cuda.empty_cache()
-                except Exception:
-                    pass
                 G = self.cfg.get("cardG", 64)
                 specials = {151643, 151644, 151645}
                 sys_msg = messages[0] if (messages and messages[0].get("role") == "system") else \
@@ -716,6 +711,11 @@ class Engine:
                                 seen.add(b)
                                 sel_list.append(b)
                 sel = sorted(sel_list[:max_blocks])
+                del state1
+                try:
+                    torch.cuda.empty_cache()
+                except Exception:
+                    pass
                 if self.debug_block >= 0:
                     nb_ = {b: sel_count.get(b, 0) for b in
                            (self.debug_block - 1, self.debug_block, self.debug_block + 1)}
