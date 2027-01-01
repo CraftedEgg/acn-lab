@@ -58,11 +58,19 @@ def main():
                 pt = getattr(usage, "prompt_tokens", None) if usage else None
                 rec = {"L": L, "depth": d, "answer": ans, "ok": ok, "prompt_tokens": pt,
                        "sec": round(time.time() - t0, 1)}
+                try:
+                    base = args.base_url.rsplit("/v1", 1)[0]
+                    h = httpx.get(base + "/health", timeout=5).json()
+                    if "recon" in h:
+                        rec["recon_health"] = h["recon"]
+                except Exception:
+                    pass
             except Exception as e:
                 rec = {"L": L, "depth": d, "answer": "", "ok": False, "error": str(e)[:300],
                        "sec": round(time.time() - t0, 1)}
             out["results"].append(rec)
-            print(f"[L={L} d={d}] ok={rec['ok']} pt={rec.get('prompt_tokens')} sec={rec['sec']} ans={rec['answer'][:60]!r}", flush=True)
+            print(f"[L={L} d={d}] ok={rec['ok']} pt={rec.get('prompt_tokens')} sec={rec['sec']} "
+                  f"recon={rec.get('recon_health')} ans={rec['answer'][:60]!r}", flush=True)
 
     if args.out:
         Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")

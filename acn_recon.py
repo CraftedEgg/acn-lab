@@ -75,9 +75,48 @@ class ReconEngine:
         self.penc.eval()
         self.W_sub = self.lm.lm_head.weight[self.vocab_t].detach().clone()
 
+    @staticmethod
+    def _decode_logits(logits, no_repeat_ngram: int = 0, repetition_penalty: float = 1.0):
+        """对 [B,G,Vc] 的 per-position logits 做解码：默认 argmax；
+        可选 repetition_penalty（已出现 token 的 logit 降权）与 no_repeat_ngram（禁止重复 n-gram）。"""
+        B, G, V = logits.shape
+        if no_repeat_ngram <= 1 and repetition_penalty == 1.0:
+            return logits.argmax(-1)
+        out = torch.empty((B, G), dtype=torch.long, device=logits.device)
+        decoded = [[] for _ in range(B)]
+        for pos in range(G):
+            li = logits[:, pos, :].clone()
+            if repetition_penalty != 1.0 and pos > 0:
+                for bi in range(B):
+                    seen = set(decoded[bi])
+                    if seen:
+                        idx = torch.tensor(sorted(seen), device=li.device)
+                        v = li[bi, idx]
+                        li[bi, idx] = torch.where(v > 0, v / repetition_penalty, v * repetition_penalty)
+            if no_repeat_ngram > 1 and pos >= no_repeat_ngram - 1:
+                n = no_repeat_ngram
+                for bi in range(B):
+                    prev = decoded[bi]
+                    prefix = tuple(prev[-(n - 1):])
+                    banned = set()
+                    for j in range(len(prev) - n + 1):
+                        if tuple(prev[j:j + n - 1]) == prefix:
+                            banned.add(prev[j + n - 1])
+                    if banned:
+                        li[bi, torch.tensor(sorted(banned), device=li.device)] = float("-inf")
+            tok = li.argmax(-1)
+            for bi in range(B):
+                decoded[bi].append(int(tok[bi]))
+            out[:, pos] = tok
+        return out
+
     @torch.no_grad()
-    def reconstruct_ids(self, ids: torch.Tensor, return_entropy: bool = False):
-        """ids: [T]（T 须为 G 的倍数）-> 重建 token ids [T]；可选返回每 token 的香农熵（nats）。"""
+    def reconstruct_ids(self, ids: torch.Tensor, return_entropy: bool = False,
+                        no_repeat_ngram: int = 0, repetition_penalty: float = 1.0):
+        """ids: [T]（T 须为 G 的倍数）-> 重建 token ids [T]；可选返回每 token 的香农熵（nats）。
+
+        no_repeat_ngram>1 / repetition_penalty!=1 时对 per-position logits 做约束解码（去重复短语）。
+        """
         T = ids.shape[0]
         assert T % self.G == 0, f"T={T} 不是 G={self.G} 的倍数"
         n = T // self.G
@@ -93,7 +132,7 @@ class ReconEngine:
             inp = torch.cat([prefix, q], dim=1)
             h = self.lm.model(inputs_embeds=inp, use_cache=False).last_hidden_state[:, self.P:self.P + self.G, :]
             logits = (h @ self.W_sub.T).float()
-            outs.append(logits.argmax(-1))                        # [b,G]
+            outs.append(self._decode_logits(logits, no_repeat_ngram, repetition_penalty))
             if return_entropy:
                 p = torch.softmax(logits, dim=-1)
                 ents.append(-(p * p.clamp_min(1e-12).log()).sum(-1))  # [b,G]
@@ -123,13 +162,15 @@ class ReconEngine:
 
     @torch.no_grad()
     def reconstruct_kv(self, ids: torch.Tensor, max_entropy: float | None = None,
-                       max_repeat: float | None = None, max_run: int | None = None):
+                       max_repeat: float | None = None, max_run: int | None = None,
+                       no_repeat_ngram: int = 0, repetition_penalty: float = 1.0):
         """重建 token 后重算 layer-0 K/V（位置 0..T-1，与训练/探针同口径）。
 
         阀门（任一触发即回退为原 token，即该块 K/V 用真实的）：
           - max_entropy：块平均香农熵高于阈值
           - max_repeat：块内重复 bigram 比例高于阈值（崩坏特征：反复输出重复短语）
           - max_run：块内最长连续相同 token run 高于阈值
+        no_repeat_ngram / repetition_penalty：解码时约束（去重复短语），在阀门之前生效。
         T 不是 G 的倍数时尾部不足一块的 token 保持原样。
         """
         T = ids.shape[0]
@@ -145,10 +186,13 @@ class ReconEngine:
         if max_run is None:
             max_run = getattr(self, "max_run", None)
         if max_entropy is None and max_repeat is None and max_run is None:
-            rid = self.reconstruct_ids(ids_blk)
+            rid = self.reconstruct_ids(ids_blk, no_repeat_ngram=no_repeat_ngram,
+                                       repetition_penalty=repetition_penalty)
             self.last_fallback = (0, n)
         else:
-            rid, ent = self.reconstruct_ids(ids_blk, return_entropy=True)
+            rid, ent = self.reconstruct_ids(ids_blk, return_entropy=True,
+                                            no_repeat_ngram=no_repeat_ngram,
+                                            repetition_penalty=repetition_penalty)
             rid_l = rid.reshape(n, self.G).tolist()
             keep = []
             for b in range(n):
@@ -162,8 +206,8 @@ class ReconEngine:
                     if max_run is not None and mrun > max_run:
                         ok = False
                 keep.append(ok)
-            keep = torch.tensor(keep, dtype=torch.bool)
-            orig = ids_blk.reshape(n, self.G)
+            keep = torch.tensor(keep, dtype=torch.bool, device=rid.device)
+            orig = ids_blk.reshape(n, self.G).to(rid.device)
             rid2 = rid.reshape(n, self.G).clone()
             rid2[~keep] = orig[~keep]
             rid = rid2.reshape(-1)
