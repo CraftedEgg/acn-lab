@@ -716,16 +716,19 @@ class Engine:
                 _qtok = [t for t in ids[-80:] if t not in specials and _cnt[t] < 50]
                 _qset = set(_qtok)
                 _lex = []
+                _sc = []
                 if _qset:
                     _nb_tot = len(ids) // G
-                    _sc = []
                     for b in range(_nb_tot):
                         blk = ids[b * G:(b + 1) * G]
                         c_ = sum(1 for t in blk if t in _qset)
                         if c_ > 0:
                             _sc.append((c_, b))
                     _sc.sort(key=lambda x: (-x[0], x[1]))
-                    _lex = [b for _, b in _sc[:20]]
+                    _lex = [b for _, b in _sc[:60]]
+                if self.debug_block >= 0 and _qset:
+                    _dbg_lex = {b: c for c, b in _sc}.get(self.debug_block, 0)
+                    print(f"[reread] dbg_lex={_dbg_lex} lex_total={len(_sc)}", flush=True)
                 _lex_set = set(_lex)
                 _rest = [b for b in sel_list if b not in _lex_set]
                 sel = sorted(list(_lex_set) + _rest[:max(0, max_blocks - len(_lex_set))])
