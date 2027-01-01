@@ -682,26 +682,31 @@ class Engine:
                 # 第一遍：长上下文检索（可用 YaRN 等），只为拿到 final_sel
                 ids_t = torch.tensor(ids, dtype=torch.long)
                 _, state1 = prefill_v23(ids_t, self.cards, **self.cfg)
-                # 只用第 0 层的 final_sel（各层 union 会膨胀到 >32k）
-                sel = list(state1[0].get("final_sel") or []) if state1 and state1[0] else []
+                # 各层 final_sel 并集（按选中次数排序，超出 32k 预算截断）
+                sel_count = {}
+                for st1 in state1:
+                    if st1 and st1.get("final_sel"):
+                        for b in st1["final_sel"]:
+                            sel_count[b] = sel_count.get(b, 0) + 1
                 del state1
                 G = self.cfg.get("cardG", 64)
                 specials = {151643, 151644, 151645}
+                sys_msg = messages[0] if (messages and messages[0].get("role") == "system") else \
+                    {"role": "system", "content": DEFAULT_SYSTEM}
+                header = (f"<|im_start|>system\n{sys_msg.get('content', DEFAULT_SYSTEM)}"
+                          f"<|im_end|>\n<|im_start|>user\n")
+                prefix = self.tok.encode(header).ids
+                suffix = ids[-self.reread_suffix:]
+                max_blocks = max(1, (32768 - len(prefix) - len(suffix)) // G)
+                ranked = sorted(sel_count.items(), key=lambda kv: (-kv[1], kv[0]))
+                sel = sorted(b for b, _ in ranked[:max_blocks])
                 blocks = []
                 for b in sel:
                     chunk_ids = ids[b * G:(b + 1) * G]
                     if any(t in specials for t in chunk_ids):
                         continue          # 跳过含特殊 token 的块（系统头/末尾轮次），防 prompt 中间出现 im_end
                     blocks.extend(chunk_ids)
-                suffix = ids[-self.reread_suffix:]
-                sys_msg = messages[0] if (messages and messages[0].get("role") == "system") else \
-                    {"role": "system", "content": DEFAULT_SYSTEM}
-                header = (f"<|im_start|>system\n{sys_msg.get('content', DEFAULT_SYSTEM)}"
-                          f"<|im_end|>\n<|im_start|>user\n")
-                prefix = self.tok.encode(header).ids
                 ids = prefix + blocks + suffix
-                if len(ids) > 32768:
-                    ids = ids[:len(prefix)] + blocks[:max(0, 32768 - len(prefix) - len(suffix))] + suffix
                 print(f"[reread] sel_blocks={len(sel)} new_prompt={len(ids)}", flush=True)
                 n_prompt = len(ids)
                 max_new = min(self.max_new if max_tokens is None else max(1, int(max_tokens)),
