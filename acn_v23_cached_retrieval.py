@@ -532,8 +532,10 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
             try:
                 aw = torch.softmax(sc, dim=-1)                        # [1,nh,1,N]（勿用 w，外层 w 是层权重）
                 cache_d = st.get("cache")
-                if cache_d is not None and "K" in cache_d:
-                    G_ = cache_d["K"].shape[2]
+                kkey = "K" if (cache_d is not None and "K" in cache_d) else (
+                    "Kq" if (cache_d is not None and "Kq" in cache_d) else None)
+                if kkey is not None:
+                    G_ = cache_d[kkey].shape[2]
                     R_ = rk.shape[2]
                     S_ = st["sink"][0].shape[2]
                     nb_sel = (aw.shape[-1] - R_ - S_) // G_

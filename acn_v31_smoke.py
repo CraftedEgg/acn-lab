@@ -156,4 +156,9 @@ lg_dbg = decode_step_v23(tid, T, cards, state_s, decode_topk=8, debug_block=0)
 assert lg_dbg.shape == (1, 1000)
 print("[10] debug_block decode OK")
 
+# int8 cache 下 debug 也要能打印（Kq 键）
+lg_dbg_i8 = decode_step_v23(tid, T, cards, state_i, decode_topk=8, debug_block=0)
+assert lg_dbg_i8.shape == (1, 1000)
+print("[11] debug_block int8 decode OK")
+
 print("SMOKE OK")
