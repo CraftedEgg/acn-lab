@@ -14,3 +14,4 @@ runs/
 data/corpus_cache/
 export_cards_local.log
 
+data/corpus_wiki2m.txt
