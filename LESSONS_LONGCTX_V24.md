@@ -89,6 +89,12 @@
 | v32b（修 shape 后） | 64k/128k 全崩（''/'```'/'1.'）——**混杂实验**：PI(0.5/0.25)+final-only-retr+rebase 同时改，不能归因于 rebase | `v32-run1` |
 | v33（YaRN） | 64k plain 双挂；**yarn2 d0.1 ✅ 739104** / d0.9 ❌ '1916'；128k yarn4 双挂；yarn2+rebase 双挂 → **首次 64k 成功召回（最远距离）** | `v33-run1` |
 | v34（诊断） | needle 块（~921）在 final union 26/28 层、decode 全命中 → **不是检索漏选**；dt128 仍 ❌ '118'，d0.1 ✅ → 是 YaRN 注意力几何问题 | `v34-run1` |
+| v36–v37（注意力诊断） | d0.9 prefill needle_mass 0.0002 / d0.1 0.0055；d0.9 decode 权重 0.0002；d0.1 needle 不在 decode top-48 却答对（信息来自 prefill） | `v36/v37-run1` |
+| v38–v41（rebase） | 修 recent_raw 二次旋转、局部坐标用原始 RoPE、sink 位置 → 32k 仍挂（'7654321'）→ **模型不接受 rebase 位置几何**，放弃 | `v38..v41-run1` |
+| v42–v45（reread 雏形） | 64k 检索 → 重建 29k prompt，答错（layer0 sel 漏块 / 特殊 token / 第二遍 topk=128 漏选） | `v42..v45-run1` |
+| v46–v49（reread 对照 + 并集修复） | 32k reread d0.9 ✅ / d0.1 ❌ → 各层 final_sel 并集修复后 32k **双过** | `v46..v49-run1` |
+| v50–v53（64k reread 迭代） | 预算截断 needle 块 → 层优先级并集（l0→l27→l13）后块都在但只答前几位 | `v50..v53-run1` |
+| **v54（64k reread 终版）** | **d0.9 ✅ 739104 / d0.1 ✅ 739104**（sel 460 块，prompt 30424，prefill+decode 全注意力 decode_topk=1024） | `v54-run1` |
 | **有损 KV 压缩总结** | 五条路全死（SVD×2 + 训练×2 + healing + hybrid）；attention 软投票对任何 K/V 近似零容忍；只有 int8（近无损 2×）能过 | |
 | **认知修正** | v22 topk=128 = per-head 并集 ≈97% 块 = **近似全量注意力**；此前"3.5× 削减"是误读 | v25 分析 |
 | 无检索压缩（win/card/topk卡） | 32k PPL +4.19%~+6.65%，needle 全挂 | v10b–v13 |
