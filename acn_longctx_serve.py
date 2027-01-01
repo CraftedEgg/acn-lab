@@ -79,8 +79,14 @@ def prefill_stream_lm(ids, cards, kv, attn_f, cache_layers, recon=None,
         o = o.transpose(1, 2).reshape(1, T, cards.D)
         H = H + o @ w["wo"].T
         X = cards.rms(H, w["n2"]).reshape(T, cards.D)
-        act = F.silu(X @ w["wg"].T) * (X @ w["wu"].T)
-        H = H + (act @ w["wd"].T).view(1, T, cards.D)
+        # MLP 按 chunk 分块算：整段 T=64k 时 [T,8960] 的 fp32 中间量会要 ~2.3GB 显存
+        mlp_out = torch.empty_like(X)
+        for start in range(0, T, chunk):
+            end = min(start + chunk, T)
+            Xc = X[start:end]
+            act = F.silu(Xc @ w["wg"].T) * (Xc @ w["wu"].T)
+            mlp_out[start:end] = act @ w["wd"].T
+        H = H + mlp_out.view(1, T, cards.D)
         if not cache_layers:
             cards.free_layer(l)
     h = cards.rms(H[:, -1:], cards.out_norm).reshape(1, cards.D)

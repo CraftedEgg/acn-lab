@@ -61,6 +61,7 @@ class ReconEngine:
         mlp_targets = ("gate_proj", "up_proj", "down_proj") if n_lora >= 24 * 14 else ()
         self.lora_params = apply_lora(self.lm, int(self.ck.get("lora_r", 8)), 16.0,
                                       ("q_proj", "k_proj", "v_proj", "o_proj"), mlp_targets)
+        self.lm.to(self.device)  # apply_lora 新建的 LoRA 参数在 CPU，这里一并搬到目标设备
         with torch.no_grad():
             for p, t in zip(self.lora_params, self.ck.get("lora", [])):
                 p.copy_(t.to(self.device))
