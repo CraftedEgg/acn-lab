@@ -86,13 +86,16 @@ def prefill_stream_lm(ids, cards, kv, attn_f, cache_layers, recon=None,
                             s0, s1 = b * Gs, min((b + 1) * Gs, start)
                             kk = k2[:, :, s0:s1].float()
                             vv_ = v2[:, :, s0:s1].float()
-                            U, S, Vt = torch.linalg.svd(kk, full_matrices=False)
-                            r = min(rank, S.shape[-1])
-                            kk_hat = torch.einsum("hgr,hr,hrd->hgd", U[..., :r], S[..., :r], Vt[..., :r, :])
-                            U, S, Vt = torch.linalg.svd(vv_, full_matrices=False)
-                            vv_hat = torch.einsum("hgr,hr,hrd->hgd", U[..., :r], S[..., :r], Vt[..., :r, :])
-                            segs_k.append(kk_hat.to(q.dtype))
-                            segs_v.append(vv_hat.to(q.dtype))
+                            # SVD per (head, batch): kk [1,nkv,L,hd] -> batch dims h only
+                            kk3 = kk[0]                     # [nkv,L,hd]
+                            vv3 = vv_[0]
+                            Uk, Sk, Vtk = torch.linalg.svd(kk3, full_matrices=False)
+                            r = min(rank, Sk.shape[-1])
+                            kk_hat = torch.einsum("hgr,hr,hrd->hgd", Uk[..., :r], Sk[..., :r], Vtk[..., :r, :])
+                            Uv, Sv, Vtv = torch.linalg.svd(vv3, full_matrices=False)
+                            vv_hat = torch.einsum("hgr,hr,hrd->hgd", Uv[..., :r], Sv[..., :r], Vtv[..., :r, :])
+                            segs_k.append(kk_hat.unsqueeze(0).to(q.dtype))
+                            segs_v.append(vv_hat.unsqueeze(0).to(q.dtype))
                         kt = torch.cat(segs_k, dim=2)
                         vt = torch.cat(segs_v, dim=2)
                         scc = (qs @ kt.transpose(-1, -2)) * scale
