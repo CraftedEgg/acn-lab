@@ -761,8 +761,9 @@ class Engine:
                 if step == max_new - 1:
                     break
                 if self.reread:
+                    # 第二遍 prompt ≤30k：decode 也用大 topk → 全注意力，防生成中途丢 needle 块
                     logits = decode_step_v23(tid, pos - 1, self.cards, state,
-                                             decode_topk=self.decode_topk,
+                                             decode_topk=1024,
                                              pos_scale=1.0, ntk_scale=1.0, rebase=False,
                                              yarn_factor=1.0, debug_block=self.debug_block,
                                              yarn_mscale=None)
