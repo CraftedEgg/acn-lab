@@ -702,11 +702,13 @@ class Engine:
                 prefix = self.tok.encode(header).ids
                 suffix = ids[-self.reread_suffix:]
                 # 预算 30000（32k 全注意力在 T4 上会 OOM，v45 的 29k 可跑）
-                max_blocks = max(1, (30000 - len(prefix) - len(suffix)) // G)
+                max_blocks = max(1, (30500 - len(prefix) - len(suffix)) // G)
                 ranked = sorted(sel_count.items(), key=lambda kv: (-kv[1], kv[0]))
                 sel = sorted(b for b, _ in ranked[:max_blocks])
                 if self.debug_block >= 0:
-                    print(f"[reread] debug_block {self.debug_block} freq={sel_count.get(self.debug_block, 0)} "
+                    nb_ = {b: sel_count.get(b, 0) for b in
+                           (self.debug_block - 1, self.debug_block, self.debug_block + 1)}
+                    print(f"[reread] union={len(sel_count)} kept={len(sel)} dbg_freq={nb_} "
                           f"in_sel={self.debug_block in sel}", flush=True)
                 blocks = []
                 for b in sel:
