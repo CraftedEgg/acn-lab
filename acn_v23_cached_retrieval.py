@@ -118,10 +118,11 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 nb = start // cardG
                 if nb > 1 and topk > 0:
                     rep_k = cache["K_tail"][:, :, :nb]
-                    score = ((qs.float() @ rep_k.float().transpose(-1, -2)) * scale).mean(dim=2)[0]  # [nh,nb]
+                    # 先跨 head 平均成 [nb]，再取全局 top-k：避免 12 个 head 并集膨胀到 12*topk 块
+                    score = ((qs.float() @ rep_k.float().transpose(-1, -2)) * scale).mean(dim=(1, 2))[0]  # [nb]
                     ksel = min(topk, nb)
-                    sel = torch.unique(torch.topk(score, ksel, dim=-1).indices.reshape(-1))
-                    sel = [int(x) for x in sel.tolist() if 0 <= x < nb]
+                    sel = torch.topk(score, ksel, dim=-1).indices.tolist()
+                    sel = [int(x) for x in sel if 0 <= x < nb]
                     Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
                     if Ksel is not None:
                         Ksel = Ksel.repeat_interleave(rep, 1)   # [1,nh,sel_len,hd]
