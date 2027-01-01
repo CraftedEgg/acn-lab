@@ -686,9 +686,13 @@ class Engine:
                 sel = list(state1[0].get("final_sel") or []) if state1 and state1[0] else []
                 del state1
                 G = self.cfg.get("cardG", 64)
+                specials = {151643, 151644, 151645}
                 blocks = []
                 for b in sel:
-                    blocks.extend(ids[b * G:(b + 1) * G])
+                    chunk_ids = ids[b * G:(b + 1) * G]
+                    if any(t in specials for t in chunk_ids):
+                        continue          # 跳过含特殊 token 的块（系统头/末尾轮次），防 prompt 中间出现 im_end
+                    blocks.extend(chunk_ids)
                 suffix = ids[-self.reread_suffix:]
                 sys_msg = messages[0] if (messages and messages[0].get("role") == "system") else \
                     {"role": "system", "content": DEFAULT_SYSTEM}
