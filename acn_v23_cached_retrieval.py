@@ -461,7 +461,8 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
         w = cards.layer(l)
         x = cards.rms(H, w["n1"])
         q = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)
-        k = (x @ w["wk"].T + w["bk"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
+        k_raw = (x @ w["wk"].T + w["bk"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
+        k = k_raw
         v = (x @ w["wv"].T + w["bv"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
         q, k = cards.rope(q, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale), cards.rope(k, pos, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
         q_raw = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)  # RoPE 前
@@ -469,7 +470,7 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
         # --- recent 滑窗（存 rope 后 K 供 rebase=False；raw 供 rebase=True）---
         if rebase and st.get("recent_raw") is not None:
             rkr, rvr = st["recent_raw"]
-            rkr = torch.cat([rkr, k.repeat_interleave(rep, 1)[0].half()], dim=1)
+            rkr = torch.cat([rkr, k_raw.repeat_interleave(rep, 1)[0].half()], dim=1)
             rvr = torch.cat([rvr, v.repeat_interleave(rep, 1)[0].half()], dim=1)
             if rkr.shape[1] > recent_max:
                 rkr, rvr = rkr[:, -recent_max:], rvr[:, -recent_max:]
@@ -502,7 +503,7 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
                 pos_sel = torch.arange(Ls, device=H.device, dtype=torch.float32)
                 Krep = Kraw.repeat_interleave(rep, 0).float()                 # [nh,Ls,hd]
                 Ksel = cards.rope(Krep.view(1, cards.nh, Ls, cards.hd),
-                                  pos_sel, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)[0]            # [nh,Ls,hd]
+                                  pos_sel, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)[0]            # [nh,Ls,hd] 局部坐标用原始 RoPE
                 parts = [(Ksel.unsqueeze(0),
                           Vsel.repeat_interleave(rep, 0).float().unsqueeze(0))]  # [1,nh,Ls,hd]
                 p0 = Ls
@@ -511,16 +512,16 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
                 p0 = 0
             pos_rec = torch.arange(p0, p0 + R, device=H.device, dtype=torch.float32)
             Kr = st["recent_raw"][0].float()                                  # [nh,R,hd]
-            Kr = cards.rope(Kr.view(1, cards.nh, R, cards.hd), pos_rec, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)[0]
+            Kr = cards.rope(Kr.view(1, cards.nh, R, cards.hd), pos_rec, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)[0]
             parts.append((Kr.unsqueeze(0), st["recent_raw"][1].float().unsqueeze(0)))
             S = st["sink_raw"][0].shape[1]
             pos_snk = torch.arange(p0 + R, p0 + R + S, device=H.device, dtype=torch.float32)
             Ks = st["sink_raw"][0].float()
-            Ks = cards.rope(Ks.view(1, cards.nh, S, cards.hd), pos_snk, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)[0]
+            Ks = cards.rope(Ks.view(1, cards.nh, S, cards.hd), pos_snk, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)[0]
             parts.append((Ks.unsqueeze(0), st["sink_raw"][1].float().unsqueeze(0)))
             # query 用 raw 重旋转到 recent 末端局部位置（与自己 K 同位）
             q_local = torch.tensor([p0 + R - 1], device=H.device, dtype=torch.float32)
-            q = cards.rope(q_raw, q_local, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
+            q = cards.rope(q_raw, q_local, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)
         else:
             parts = [(rk.float(), rv.float())]
             ks, vs = st["sink"]
