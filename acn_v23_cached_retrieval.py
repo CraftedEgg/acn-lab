@@ -39,7 +39,7 @@ def build_svd_cache(k, v, nkv, nh, G, rank, hd, exact=False):
     cache = {'K_tail':[1,nh,nb,hd], 'Ak':[nkv,nb,G,r], 'Bk':[nkv,nb,r,hd],
              'Av':..., 'Bv':...}；exact=True 时直接存原块。
     """
-    T = k.shape[1]
+    T = k.shape[2]
     nb = T // G
     kk = k[0, :, :nb * G, :].reshape(nkv, nb, G, hd)      # [nkv,nb,G,hd]
     vv = v[0, :, :nb * G, :].reshape(nkv, nb, G, hd)
@@ -69,12 +69,11 @@ def expand_blocks(cache, sel, nh):
         K = torch.cat([cache["K"][:, b, :, :] for b in sel], dim=1)   # [nkv,L,hd]
         V = torch.cat([cache["V"][:, b, :, :] for b in sel], dim=1)
     else:
-        Ak = torch.cat([cache["Ak"][:, b, :, :] for b in sel], dim=1)
-        Bk = torch.cat([cache["Bk"][:, b, :, :] for b in sel], dim=1)
-        Av = torch.cat([cache["Av"][:, b, :, :] for b in sel], dim=1)
-        Bv = torch.cat([cache["Bv"][:, b, :, :] for b in sel], dim=1)
-        K = torch.einsum("hgr,hrd->hgd", Ak, Bk)
-        V = torch.einsum("hgr,hrd->hgd", Av, Bv)
+        # 先逐块展开 A@B，再拼接（避免 r 与各块数混淆）
+        k_parts = [torch.einsum("hgr,hrd->hgd", cache["Ak"][:, b], cache["Bk"][:, b]) for b in sel]
+        v_parts = [torch.einsum("hgr,hrd->hgd", cache["Av"][:, b], cache["Bv"][:, b]) for b in sel]
+        K = torch.cat(k_parts, dim=1)
+        V = torch.cat(v_parts, dim=1)
     return K.repeat_interleave(rep, 0).unsqueeze(0), V.repeat_interleave(rep, 0).unsqueeze(0)
 
 
@@ -119,8 +118,9 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 nb = start // cardG
                 if nb > 1 and topk > 0:
                     rep_k = cache["K_tail"][:, :, :nb]
-                    score = ((qs.float() @ rep_k.float().transpose(-1, -2)) * scale).mean(dim=2)  # [1,nh,nb]
-                    sel = torch.unique(torch.topk(score, min(topk, nb), dim=-1).indices[0])
+                    score = ((qs.float() @ rep_k.float().transpose(-1, -2)) * scale).mean(dim=2)[0]  # [nh,nb]
+                    ksel = min(topk, nb)
+                    sel = torch.unique(torch.topk(score, ksel, dim=-1).indices.reshape(-1))
                     sel = [int(x) for x in sel.tolist() if 0 <= x < nb]
                     Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
                     if Ksel is not None:
