@@ -161,4 +161,12 @@ lg_dbg_i8 = decode_step_v23(tid, T, cards, state_i, decode_topk=8, debug_block=0
 assert lg_dbg_i8.shape == (1, 1000)
 print("[11] debug_block int8 decode OK")
 
+# prefill_rebase 路径（局部坐标 + 原始 RoPE）
+logits_pr, state_pr = prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=16,
+                                  exact=True, sel_mode="global", final_union=True,
+                                  prefill_rebase=True)
+lg_pr = decode_step_v23(tid, T, cards, state_pr, decode_topk=8, rebase=True)
+assert lg_pr.shape == (1, 1000)
+print("[12] prefill_rebase + decode rebase OK")
+
 print("SMOKE OK")

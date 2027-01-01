@@ -194,7 +194,8 @@ def expand_blocks(cache, sel, nh):
 def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 rank=4, exact=False, keep_layers=False, ppl_last=0, sel_mode="union",
                 final_union=False, decode_compress="none", pos_scale=1.0, ntk_scale=1.0,
-                final_only_retr=False, yarn_factor=1.0, debug_block=-1, yarn_mscale=None):
+                final_only_retr=False, yarn_factor=1.0, debug_block=-1, yarn_mscale=None,
+                prefill_rebase=False):
     """返回 (last_logits, decode_state)；ppl_last>0 时返回最后 ppl_last 个位置的 logits。
 
     pos_scale<1.0：PI 位置压缩。ntk_scale>1：NTK-aware theta 缩放（保近距离精度）。
@@ -224,11 +225,11 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 Lc = ce - cs
                 xc = cards.rms(H[:, cs:ce], w["n1"])
                 pos_c = pos_all[cs:ce]
-                qc = (xc @ w["wq"].T + w["bq"]).view(1, Lc, cards.nh, cards.hd).transpose(1, 2)
-                kc = (xc @ w["wk"].T + w["bk"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
+                qc_raw = (xc @ w["wq"].T + w["bq"]).view(1, Lc, cards.nh, cards.hd).transpose(1, 2)
+                kc_raw = (xc @ w["wk"].T + w["bk"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
                 vc = (xc @ w["wv"].T + w["bv"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
-                kc_raw = kc.clone()   # RoPE 前，rebase 展开用
-                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale), cards.rope(kc, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
+                qc = cards.rope(qc_raw, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
+                kc = cards.rope(kc_raw, pos_c, ntk_scale=ntk_scale, yarn_factor=yarn_factor, yarn_mscale=yarn_mscale)
                 nb_here = Lc // cardG
                 kb3 = kc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
                 vb3 = vc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
@@ -248,46 +249,76 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                                  vc[:, :, -recent:].repeat_interleave(rep, 1).half().clone())
                     recent_raw = (kc_raw[:, :, -recent:].repeat_interleave(rep, 1)[0].half().clone(),
                                   vc[:, :, -recent:].repeat_interleave(rep, 1)[0].half().clone())
-                qs = qc.float()
-                kw = kc.repeat_interleave(rep, 1).float()
-                vw = vc.repeat_interleave(rep, 1).float()
-                sc = (qs @ kw.transpose(-1, -2)) * scale
-                causal = torch.triu(torch.ones(Lc, Lc, dtype=torch.bool, device=H.device), diagonal=1)
-                sc = sc.masked_fill(causal[None, None], float("-inf"))
-                parts = [(sc, vw)]
+                # ---- 检索选择（用全局 RoPE 打分：选择与几何解耦）----
+                last_sel = []
                 if cs > 0:
-                    parts.append(((qs @ sink_kv[0].float().transpose(-1, -2)) * scale,
-                                  sink_kv[1].float()))
                     nb = cs // cardG
-                    # final_only_retr：中间 chunk 跳过检索打分（needle 召回在 final chunk + decode，
-                    # 中间打分是 prefill 最大开销 O(T²/G)，32k 以上砍掉省一半以上 prefill 时间）
                     if nb > 1 and topk > 0 and (not final_only_retr or ce >= T):
                         rep_k = torch.stack(kt_list[:nb]).float().permute(1, 0, 2) \
                                     .repeat_interleave(rep, 0).unsqueeze(0)          # [1,nh,nb,hd]
+                        qs_g = qc.float()
                         use_union = (sel_mode == "union") or (final_union and ce >= T)
                         if use_union:
-                            scc = (qs @ rep_k.transpose(-1, -2)) * scale             # [1,nh,Lc,nb]
+                            scc = (qs_g @ rep_k.transpose(-1, -2)) * scale           # [1,nh,Lc,nb]
                             score = scc[0].mean(dim=1)                               # [nh,nb]
                             idx = torch.topk(score, min(topk, nb), dim=-1).indices.reshape(-1)
-                            sel = sorted({int(x) for x in idx.tolist()})
+                            last_sel = sorted({int(x) for x in idx.tolist()})
                         else:
-                            score = ((qs @ rep_k.transpose(-1, -2)) * scale).mean(dim=(1, 2))[0]
-                            sel = [int(x) for x in torch.topk(score, min(topk, nb), dim=-1).indices.tolist()]
-                            sel = [x for x in sel if 0 <= x < nb]
+                            score = ((qs_g @ rep_k.transpose(-1, -2)) * scale).mean(dim=(1, 2))[0]
+                            last_sel = [int(x) for x in torch.topk(score, min(topk, nb), dim=-1).indices.tolist()]
+                            last_sel = [x for x in last_sel if 0 <= x < nb]
                         if debug_block >= 0 and ce >= T:
                             chk = [b for b in (debug_block - 1, debug_block, debug_block + 1) if 0 <= b < nb]
-                            hits = [b for b in chk if b in sel]
-                            print(f"[dbg] final-chunk l={l} nb={nb} sel_len={len(sel)} hits={hits} chk={chk}",
+                            hits = [b for b in chk if b in last_sel]
+                            print(f"[dbg] final-chunk l={l} nb={nb} sel_len={len(last_sel)} hits={hits} chk={chk}",
                                   flush=True)
+                sel = last_sel
+
+                # ---- 注意力：全局 YaRN 或 prefill rebase（局部坐标 + 原始 RoPE）----
+                if prefill_rebase:
+                    Ls = len(sel) * cardG if sel else 0
+                    pos_l = torch.arange(Ls, Ls + Lc, device=H.device, dtype=torch.float32)
+                    qc_l = cards.rope(qc_raw, pos_l)
+                    kc_l = cards.rope(kc_raw, pos_l)
+                    qs = qc_l.float()
+                    kw = kc_l.repeat_interleave(rep, 1).float()
+                    vw = vc.repeat_interleave(rep, 1).float()
+                    sc = (qs @ kw.transpose(-1, -2)) * scale
+                    causal = torch.triu(torch.ones(Lc, Lc, dtype=torch.bool, device=H.device), diagonal=1)
+                    sc = sc.masked_fill(causal[None, None], float("-inf"))
+                    parts = [(sc, vw)]
+                    if cs > 0:
+                        S_ = sink_raw[0].shape[1]
+                        pos_s = torch.arange(Ls + Lc, Ls + Lc + S_, device=H.device, dtype=torch.float32)
+                        Ks_ = cards.rope(sink_raw[0].float().view(1, cards.nh, S_, cards.hd), pos_s)[0]
+                        parts.append(((qs @ Ks_.unsqueeze(0).transpose(-1, -2)) * scale,
+                                      sink_raw[1].float().unsqueeze(0)))
+                        if sel:
+                            Ls_ = len(sel) * cardG
+                            Kraw = torch.cat([kraw_blocks[b] for b in sel], dim=1)   # [nkv,Ls,hd]
+                            Krep = Kraw.repeat_interleave(rep, 0).float().view(1, cards.nh, Ls_, cards.hd)
+                            pos_sel = torch.arange(Ls_, device=H.device, dtype=torch.float32)
+                            Ksel = cards.rope(Krep, pos_sel)[0].unsqueeze(0)
+                            Vsel = torch.cat([v_blocks[b] for b in sel], dim=1) \
+                                       .repeat_interleave(rep, 0).float().unsqueeze(0)
+                            parts.append(((qs @ Ksel.transpose(-1, -2)) * scale, Vsel))
+                else:
+                    qs = qc.float()
+                    kw = kc.repeat_interleave(rep, 1).float()
+                    vw = vc.repeat_interleave(rep, 1).float()
+                    sc = (qs @ kw.transpose(-1, -2)) * scale
+                    causal = torch.triu(torch.ones(Lc, Lc, dtype=torch.bool, device=H.device), diagonal=1)
+                    sc = sc.masked_fill(causal[None, None], float("-inf"))
+                    parts = [(sc, vw)]
+                    if cs > 0:
+                        parts.append(((qs @ sink_kv[0].float().transpose(-1, -2)) * scale,
+                                      sink_kv[1].float()))
                         if sel:
                             Ksel = torch.cat([k_blocks[b] for b in sel], dim=1) \
                                        .repeat_interleave(rep, 0).float().unsqueeze(0)   # [1,nh,Ls,hd]
                             Vsel = torch.cat([v_blocks[b] for b in sel], dim=1) \
                                        .repeat_interleave(rep, 0).float().unsqueeze(0)
                             parts.append(((qs @ Ksel.transpose(-1, -2)) * scale, Vsel))
-                        last_sel = sel
-                    else:
-                        last_sel = []
                 if debug_block >= 0 and ce >= T and l in (0, 13, 27):
                     try:
                         aw_p = torch.softmax(
@@ -782,6 +813,8 @@ def main():
                     help="诊断：打印该块是否被 final union / decode 检索选中")
     ap.add_argument("--yarn-mscale", type=float, default=None,
                     help="覆盖 YaRN mscale（默认自动 0.1*ln(f)+1；1.0=关闭）")
+    ap.add_argument("--prefill-rebase", action="store_true",
+                    help="prefill 注意力也用局部坐标+原始 RoPE（检索打分仍用全局）")
     ap.add_argument("--final-only-retr", action="store_true",
                     help="prefill 只在 final chunk 做检索打分（needle 服务提速，PPL 服务勿用）")
     ap.add_argument("--rank", type=int, default=4)
@@ -801,7 +834,8 @@ def main():
                final_union=args.final_union, decode_compress=args.decode_compress,
                pos_scale=args.pos_scale, ntk_scale=args.ntk_scale,
                final_only_retr=args.final_only_retr, yarn_factor=args.yarn_factor,
-               debug_block=args.debug_block, yarn_mscale=args.yarn_mscale)
+               debug_block=args.debug_block, yarn_mscale=args.yarn_mscale,
+               prefill_rebase=args.prefill_rebase)
     print(f"[acn-v23] loading cards ...", flush=True)
     t0 = time.time()
     cards = Cards(args.cards, device=args.device, dtype=torch.float32)
