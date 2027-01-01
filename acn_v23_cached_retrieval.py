@@ -277,7 +277,9 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 # ---- 注意力：全局 YaRN 或 prefill rebase（局部坐标 + 原始 RoPE）----
                 if prefill_rebase:
                     Ls = len(sel) * cardG if sel else 0
-                    pos_l = torch.arange(Ls, Ls + Lc, device=H.device, dtype=torch.float32)
+                    S_ = sink_raw[0].shape[1] if sink_raw is not None else 0
+                    # 坐标：sink 0..S-1（最远），检索块 S..S+Ls-1，本 chunk S+Ls..S+Ls+Lc-1
+                    pos_l = torch.arange(S_ + Ls, S_ + Ls + Lc, device=H.device, dtype=torch.float32)
                     qc_l = cards.rope(qc_raw, pos_l)
                     kc_l = cards.rope(kc_raw, pos_l)
                     qs = qc_l.float()
@@ -288,8 +290,7 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                     sc = sc.masked_fill(causal[None, None], float("-inf"))
                     parts = [(sc, vw)]
                     if cs > 0:
-                        S_ = sink_raw[0].shape[1]
-                        pos_s = torch.arange(Ls + Lc, Ls + Lc + S_, device=H.device, dtype=torch.float32)
+                        pos_s = torch.arange(0, S_, device=H.device, dtype=torch.float32)
                         Ks_ = cards.rope(sink_raw[0].float().view(1, cards.nh, S_, cards.hd), pos_s)[0]
                         parts.append(((qs @ Ks_.unsqueeze(0).transpose(-1, -2)) * scale,
                                       sink_raw[1].float().unsqueeze(0)))
@@ -297,7 +298,7 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                             Ls_ = len(sel) * cardG
                             Kraw = torch.cat([kraw_blocks[b] for b in sel], dim=1)   # [nkv,Ls,hd]
                             Krep = Kraw.repeat_interleave(rep, 0).float().view(1, cards.nh, Ls_, cards.hd)
-                            pos_sel = torch.arange(Ls_, device=H.device, dtype=torch.float32)
+                            pos_sel = torch.arange(S_, S_ + Ls_, device=H.device, dtype=torch.float32)
                             Ksel = cards.rope(Krep, pos_sel)[0].unsqueeze(0)
                             Vsel = torch.cat([v_blocks[b] for b in sel], dim=1) \
                                        .repeat_interleave(rep, 0).float().unsqueeze(0)
@@ -527,28 +528,29 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
                 idx = torch.topk(scq[0, :, 0, :], kk_, dim=-1).indices.reshape(-1)
                 sel = sorted({int(x) for x in idx.tolist()})
             kraw = cache.get("K_raw") if cache is not None else None
+            S_ = st["sink_raw"][0].shape[1]
             if sel and kraw is not None:
                 Kraw = torch.cat([kraw[:, b] for b in sel], dim=1)            # [nkv,Ls,hd] fp16
                 Vsel = torch.cat([cache["V"][:, b] for b in sel], dim=1)
                 Ls = Kraw.shape[1]
-                pos_sel = torch.arange(Ls, device=H.device, dtype=torch.float32)
+                # 坐标：sink 0..S-1，检索块 S..S+Ls-1，recent S+Ls..，query 在 recent 末端
+                pos_sel = torch.arange(S_, S_ + Ls, device=H.device, dtype=torch.float32)
                 Krep = Kraw.repeat_interleave(rep, 0).float()                 # [nh,Ls,hd]
                 Ksel = cards.rope(Krep.view(1, cards.nh, Ls, cards.hd),
                                   pos_sel, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)[0]            # [nh,Ls,hd] 局部坐标用原始 RoPE
                 parts = [(Ksel.unsqueeze(0),
                           Vsel.repeat_interleave(rep, 0).float().unsqueeze(0))]  # [1,nh,Ls,hd]
-                p0 = Ls
+                p0 = S_ + Ls
             else:
                 parts = []
-                p0 = 0
+                p0 = S_
             pos_rec = torch.arange(p0, p0 + R, device=H.device, dtype=torch.float32)
             Kr = st["recent_raw"][0].float()                                  # [nh,R,hd]
             Kr = cards.rope(Kr.view(1, cards.nh, R, cards.hd), pos_rec, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)[0]
             parts.append((Kr.unsqueeze(0), st["recent_raw"][1].float().unsqueeze(0)))
-            S = st["sink_raw"][0].shape[1]
-            pos_snk = torch.arange(p0 + R, p0 + R + S, device=H.device, dtype=torch.float32)
+            pos_snk = torch.arange(0, S_, device=H.device, dtype=torch.float32)
             Ks = st["sink_raw"][0].float()
-            Ks = cards.rope(Ks.view(1, cards.nh, S, cards.hd), pos_snk, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)[0]
+            Ks = cards.rope(Ks.view(1, cards.nh, S_, cards.hd), pos_snk, ntk_scale=1.0, yarn_factor=1.0, yarn_mscale=None)[0]
             parts.append((Ks.unsqueeze(0), st["sink_raw"][1].float().unsqueeze(0)))
             # query 用 raw 重旋转到 recent 末端局部位置（与自己 K 同位）
             q_local = torch.tensor([p0 + R - 1], device=H.device, dtype=torch.float32)
