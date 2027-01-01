@@ -355,7 +355,8 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                      "V": torch.stack(v_blocks).permute(1, 0, 2, 3),
                      "K_raw": torch.stack(kraw_blocks).permute(1, 0, 2, 3)}          # [nkv,nb,G,hd] RoPE 前
             decode_state[l] = {"sink": sink_kv, "recent": recent_kv, "cache": cache,
-                               "sink_raw": sink_raw, "recent_raw": recent_raw}
+                               "sink_raw": sink_raw, "recent_raw": recent_raw,
+                               "final_sel": last_sel}
         else:
             x = cards.rms(H, w["n1"])
             # 按 chunk 算 q/k/v + rope（消 128k rope OOM）
@@ -653,7 +654,7 @@ def build_chat_text(messages):
 class Engine:
     def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16,
                  pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0, debug_block=-1,
-                 yarn_mscale=None):
+                 yarn_mscale=None, reread=False, reread_suffix=2048):
         self.cards, self.tok, self.cfg = cards, tok, cfg
         self.max_context, self.max_new = max_context, max_new
         self.decode_topk = decode_topk
@@ -663,6 +664,8 @@ class Engine:
         self.yarn_factor = yarn_factor
         self.debug_block = debug_block
         self.yarn_mscale = yarn_mscale
+        self.reread = reread
+        self.reread_suffix = reread_suffix
         self.lock = threading.Lock()
 
     def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40):
@@ -675,9 +678,40 @@ class Engine:
         max_new = min(max_new, max(1, self.max_context - n_prompt))
         with self.lock:
             t0 = time.time()
-            ids_t = torch.tensor(ids, dtype=torch.long)
-            logits, state = prefill_v23(ids_t, self.cards, **self.cfg)
-            t_pre = time.time() - t0
+            if self.reread:
+                # 第一遍：长上下文检索（可用 YaRN 等），只为拿到 final_sel
+                ids_t = torch.tensor(ids, dtype=torch.long)
+                _, state1 = prefill_v23(ids_t, self.cards, **self.cfg)
+                # 只用第 0 层的 final_sel（各层 union 会膨胀到 >32k）
+                sel = list(state1[0].get("final_sel") or []) if state1 and state1[0] else []
+                del state1
+                G = self.cfg.get("cardG", 64)
+                blocks = []
+                for b in sel:
+                    blocks.extend(ids[b * G:(b + 1) * G])
+                suffix = ids[-self.reread_suffix:]
+                sys_msg = messages[0] if (messages and messages[0].get("role") == "system") else \
+                    {"role": "system", "content": DEFAULT_SYSTEM}
+                header = (f"<|im_start|>system\n{sys_msg.get('content', DEFAULT_SYSTEM)}"
+                          f"<|im_end|>\n<|im_start|>user\n")
+                prefix = self.tok.encode(header).ids
+                ids = prefix + blocks + suffix
+                if len(ids) > 32768:
+                    ids = ids[:len(prefix)] + blocks[:max(0, 32768 - len(prefix) - len(suffix))] + suffix
+                print(f"[reread] sel_blocks={len(sel)} new_prompt={len(ids)}", flush=True)
+                n_prompt = len(ids)
+                max_new = min(self.max_new if max_tokens is None else max(1, int(max_tokens)),
+                              max(1, self.max_context - n_prompt))
+                cfg2 = dict(self.cfg)
+                cfg2.update(yarn_factor=1.0, ntk_scale=1.0, pos_scale=1.0,
+                            prefill_rebase=False, final_only_retr=False)
+                ids_t2 = torch.tensor(ids, dtype=torch.long)
+                logits, state = prefill_v23(ids_t2, self.cards, **cfg2)
+                t_pre = time.time() - t0
+            else:
+                ids_t = torch.tensor(ids, dtype=torch.long)
+                logits, state = prefill_v23(ids_t, self.cards, **self.cfg)
+                t_pre = time.time() - t0
             n_gen, finish, pos = 0, "length", n_prompt
             for step in range(max_new):
                 tid = sample_token(logits[0], temperature, top_p, top_k)
@@ -689,14 +723,21 @@ class Engine:
                 pos += 1
                 if step == max_new - 1:
                     break
-                logits = decode_step_v23(tid, pos - 1, self.cards, state,
-                                         decode_topk=self.decode_topk,
-                                         pos_scale=self.pos_scale,
-                                         ntk_scale=self.ntk_scale,
-                                         rebase=self.rebase,
-                                         yarn_factor=self.yarn_factor,
-                                         debug_block=self.debug_block,
-                                         yarn_mscale=self.yarn_mscale)
+                if self.reread:
+                    logits = decode_step_v23(tid, pos - 1, self.cards, state,
+                                             decode_topk=self.decode_topk,
+                                             pos_scale=1.0, ntk_scale=1.0, rebase=False,
+                                             yarn_factor=1.0, debug_block=self.debug_block,
+                                             yarn_mscale=None)
+                else:
+                    logits = decode_step_v23(tid, pos - 1, self.cards, state,
+                                             decode_topk=self.decode_topk,
+                                             pos_scale=self.pos_scale,
+                                             ntk_scale=self.ntk_scale,
+                                             rebase=self.rebase,
+                                             yarn_factor=self.yarn_factor,
+                                             debug_block=self.debug_block,
+                                             yarn_mscale=self.yarn_mscale)
             yield ("finish", {"finish_reason": finish, "prompt_tokens": n_prompt,
                               "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
                               "total_s": round(time.time() - t0, 2), "cfg": self.cfg})
@@ -817,6 +858,10 @@ def main():
                     help="覆盖 YaRN mscale（默认自动 0.1*ln(f)+1；1.0=关闭）")
     ap.add_argument("--prefill-rebase", action="store_true",
                     help="prefill 注意力也用局部坐标+原始 RoPE（检索打分仍用全局）")
+    ap.add_argument("--reread", action="store_true",
+                    help="检索-重读：先长上下文检索拿 final_sel，再把选中块重建成 ≤32k 新上下文再答")
+    ap.add_argument("--reread-suffix", type=int, default=2048,
+                    help="重读上下文保留的原 prompt 末尾 token 数（含问题）")
     ap.add_argument("--final-only-retr", action="store_true",
                     help="prefill 只在 final chunk 做检索打分（needle 服务提速，PPL 服务勿用）")
     ap.add_argument("--rank", type=int, default=4)
@@ -855,7 +900,8 @@ def main():
     ENGINE = Engine(cards, tok, cfg, max_context=args.max_context, max_new=args.max_new,
                     decode_topk=args.decode_topk, pos_scale=args.pos_scale,
                     ntk_scale=args.ntk_scale, rebase=args.rebase, yarn_factor=args.yarn_factor,
-                    debug_block=args.debug_block, yarn_mscale=args.yarn_mscale)
+                    debug_block=args.debug_block, yarn_mscale=args.yarn_mscale,
+                    reread=args.reread, reread_suffix=args.reread_suffix)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"[acn-v23] listening http://{args.host}:{args.port}/v1", flush=True)
     srv.serve_forever()
