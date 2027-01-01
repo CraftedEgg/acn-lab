@@ -98,9 +98,13 @@ class Cards:
     def rms(self, x, w):
         return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * w
 
-    def rope(self, x, pos):
+    def rope(self, x, pos, ntk_scale=1.0):
+        """RoPE。ntk_scale>1: NTK-aware 缩放——theta 变大→波长拉长→远位置不卷绕。
+        （v30 的 theta/ntk_scale 方向反了，v31 修正为 theta*ntk_scale）
+        pos: [T] float，支持 PI 压缩值。chunk 调用时 pos 为该 chunk 的子段。"""
         hd = self.hd
-        inv = 1.0 / (self.theta ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
+        base = self.theta * ntk_scale   # NTK: theta 变大 = 波长拉长 = 外推
+        inv = 1.0 / (base ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
         freqs = torch.outer(pos.to(torch.float32), inv)
         emb = torch.cat([freqs, freqs], dim=-1)
         cos, sin = emb.cos().to(x.dtype), emb.sin().to(x.dtype)

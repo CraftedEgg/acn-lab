@@ -77,6 +77,11 @@
 | v27 svd8 | 32k 双深度 ❌（'7'/'71'，188s，5.7× 压缩但误差过大） | `v27-run1` |
 | v27 svd16 | d0.1 ❌ '79' / d0.9 ❌ '73912'（差一位，2.9× 压缩仍不够） | `v27-run1` |
 | **KV 重建终判** | SVD 四档全测（prefill v24b + decode v27 + 训练 v3/v4 + healing）全死；存储压缩定格 int8 2× | |
+| v28 hybrid4_8/8_8/4_16 | 全挂（'7'/'71'/'79'）——干草堆 SVD 噪声竞争 + token 频率≠语义重要性 | `v28-run1` |
+| **hybrid 终判** | 熵加权保 needle token 精确 + 干草堆 SVD 也死：attention 软投票中 56 个"有点错"的票淹没 8 个"完全对"的票 | |
+| v29 PI 64k | pos_scale=0.5 → 答案崩 '1'/''（PI 把近距离精度也压了） | `v29-run1` |
+| v29 PI 128k | rope() OOM（全 T 一次性算 RoPE = 3GB 临时变量） | `v29-run1` |
+| **有损 KV 压缩总结** | 五条路全死（SVD×2 + 训练×2 + healing + hybrid）；attention 软投票对任何 K/V 近似零容忍；只有 int8（近无损 2×）能过 | |
 | **认知修正** | v22 topk=128 = per-head 并集 ≈97% 块 = **近似全量注意力**；此前"3.5× 削减"是误读 | v25 分析 |
 | 无检索压缩（win/card/topk卡） | 32k PPL +4.19%~+6.65%，needle 全挂 | v10b–v13 |
 | int8 全层 KV | 32k PPL +0.36%，与检索**可叠加** | v9 |
@@ -101,5 +106,5 @@
   - decode 每步：当前 query 对 512 块卡打分 → per-head top-48 并集（≤281 块）现展开
   - cache：exact fp16 全保留（32k 全层 ~1GB；冒烟 fp16 误差 2e-4）
 - **核心机理（v25→v26 的教训）**：prefill 的 chunk 平均打分看不见未来的问题 → 任何 prefill 压缩选择都丢 d=0.1 needle；needle 召回必须发生在 decode 时刻（问题 query 在场）。dt16 差一位、dt48 全过 → 位置偏差需 per-head ≥48。
-- **下一步**：① 64k（有界解码已就绪，卡 RoPE 外推 YaRN/NTK）；② int8 cache 叠加（v27 已证无损 2×）；③ LongBench 长文 QA。
-- **SVD KV 重建终判（2027-01-01）**：四档全测——prefill 全展开（v24b）、decode 按需展开（v27 r8/r16）、训练式（v3 +5.66%/v4 +9%）、healing（+0.87%）——全部不能保 needle。机理：SVD 按最小平方误差保留主方向 = 保共性抹特异性 = 恰好抹掉 needle。**SVD 路线关闭，存储压缩定格 int8（2× 无损，与检索叠加可用）。**
+- **下一步**：① 64k/128k（v30 NTK-aware RoPE + chunked rope，修 v29 OOM + 保近距离精度）；② LongBench 长文 QA；③ Landmark（检索块局部位置重置）作 NTK 后备。
+- **SVD KV 重建终判（2027-01-01）**：五条路全测——prefill 全展开（v24b）、decode 按需展开（v27 r8/r16）、训练式（v3 +5.66%/v4 +9%）、healing（+0.87%）、hybrid 熵加权（v28）——全部不能保 needle。机理：SVD 按最小平方误差保留主方向 = 保共性抹特异性 = 恰好抹掉 needle。hybrid 进一步证明：即使保 needle token 精确，干草堆 SVD 近似的噪声在 attention 软投票中仍淹没 needle。**有损 KV 压缩路线关闭，存储压缩定格 int8（2× 无损，与检索叠加可用）。**

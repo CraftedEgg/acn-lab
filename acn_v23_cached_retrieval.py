@@ -78,6 +78,77 @@ def exact_to_svd_cards(cache, rank):
     return {"exact": False, "K_tail": cache["K_tail"], "Ak": Ak, "Bk": Bk, "Av": Av, "Bv": Bv}
 
 
+def exact_to_hybrid_cards(cache, ids, rank=8, keep_top=4):
+    """exact fp16 cache -> 混合卡：高熵 token 精确保留 + 剩余 SVD。
+
+    机理：SVD 按能量截断抹掉低能量高特异性信号（needle）。混合策略：
+    - 按 token 稀有度（-log p）选 top-keep 个"重要"token，保留精确 K/V
+    - 剩余 token 走 SVD rank 压缩
+    - 展开时：重要 token 直接用，其余 A@B
+    存储 ≈ keep_top*hd + rank*(remaining+hd) vs G*hd
+    """
+    kk = cache["K"].float()       # [nkv,nb,G,hd]
+    vv = cache["V"].float()
+    nkv, nb, G, hd = kk.shape
+    # ids: [T] token ids，需要对齐到块内位置
+    # ids 可能在 prefill 时是 ids[:nb*G]，每 G 个一组
+    T_ids = ids.shape[0]
+    ids_blk = ids[:nb * G].view(nb, G)  # [nb, G]
+    # token 频率权重：用 ids 的全局频率算 -log p
+    # 简化：直接用 token id 的倒数频次（越罕见权重越高）
+    counts = torch.bincount(ids_blk.reshape(-1), minlength=151936).float()
+    counts = counts.clamp_min(1.0)
+    log_p = torch.log(counts / counts.sum())
+    weights = -log_p  # [vocab]，越大越重要
+    w_blk = weights[ids_blk]  # [nb, G] 每个块内每 token 的权重
+
+    # 每块选 top-keep 个高权重 token
+    topk_vals, topk_idx = torch.topk(w_blk, keep_top, dim=-1)  # [nb, keep_top]
+
+    # 收集精确部分和 SVD 部分
+    K_precise = []  # 每块 keep_top 个 token 的精确 K/V
+    V_precise = []
+    K_svd_list = []
+    V_svd_list = []
+    for b in range(nb):
+        precise_mask = torch.zeros(G, dtype=torch.bool)
+        precise_mask[topk_idx[b]] = True
+        svd_mask = ~precise_mask
+        # 精确部分 [nkv, keep_top, hd]
+        K_precise.append(kk[:, b, precise_mask, :])    # 注意 precise_mask 已排序
+        V_precise.append(vv[:, b, precise_mask, :])
+        # SVD 部分 [nkv, G-keep_top, hd]
+        k_rest = kk[:, b, svd_mask, :]
+        v_rest = vv[:, b, svd_mask, :]
+        K_svd_list.append(k_rest)
+        V_svd_list.append(v_rest)
+
+    # 精确部分：[nkv, nb, keep_top, hd]
+    Kp = torch.stack(K_precise, dim=1).half()
+    Vp = torch.stack(V_precise, dim=1).half()
+    # SVD 部分：逐块 SVD
+    # 把所有块的"剩余 token"拼成 [nkv*nb, G-keep_top, hd] 做 batch SVD
+    Kr = torch.stack(K_svd_list, dim=1)  # [nkv, nb, G-keep_top, hd]
+    Vr = torch.stack(V_svd_list, dim=1)
+    rem = G - keep_top
+    Mk = Kr.reshape(nkv * nb, rem, hd)
+    Mv = Vr.reshape(nkv * nb, rem, hd)
+    Uk, Sk, Vtk = torch.linalg.svd(Mk, full_matrices=False)
+    Uv, Sv, Vtv = torch.linalg.svd(Mv, full_matrices=False)
+    r = min(rank, Sk.shape[-1])
+    Ak = (Uk[..., :r] * Sk[..., :r].unsqueeze(-2)).half().reshape(nkv, nb, rem, r)
+    Bk = Vtk[..., :r, :].half().reshape(nkv, nb, r, hd)
+    Av = (Uv[..., :r] * Sv[..., :r].unsqueeze(-2)).half().reshape(nkv, nb, rem, r)
+    Bv = Vtv[..., :r, :].half().reshape(nkv, nb, r, hd)
+
+    total_exact = keep_top * hd * 2  # K+V
+    total_svd = r * (rem + hd) * 2
+    comp = (G * hd * 2) / (total_exact + total_svd)
+    return {"exact": "hybrid", "K_tail": cache["K_tail"],
+            "Kp": Kp, "Vp": Vp, "Ak": Ak, "Bk": Bk, "Av": Av, "Bv": Bv,
+            "keep_top": keep_top, "rem": rem, "compression": comp}
+
+
 def exact_to_int8_cards(cache):
     """exact fp16 cache -> 逐块逐头 int8 卡（近无损，2× 压缩）。"""
     out = {"exact": "int8", "K_tail": cache["K_tail"]}
@@ -94,7 +165,15 @@ def expand_blocks(cache, sel, nh):
     if not sel:
         return None, None
     rep = nh // cache["K_tail"].shape[1]
-    if cache["exact"] == "int8":
+    if cache["exact"] == "hybrid":
+        # 精确部分直接取，SVD 部分 A@B，拼回完整块
+        kp = [cache["Kp"][:, b] for b in sel]   # [nkv, keep_top, hd]
+        vp = [cache["Vp"][:, b] for b in sel]
+        kr = [torch.einsum("hgr,hrd->hgd", cache["Ak"][:, b], cache["Bk"][:, b]) for b in sel]
+        vr = [torch.einsum("hgr,hrd->hgd", cache["Av"][:, b], cache["Bv"][:, b]) for b in sel]
+        K = torch.cat([torch.cat([kp[i], kr[i]], dim=1) for i in range(len(sel))], dim=1)
+        V = torch.cat([torch.cat([vp[i], vr[i]], dim=1) for i in range(len(sel))], dim=1)
+    elif cache["exact"] == "int8":
         k_parts = [(cache["Kq"][:, b].float() * cache["K_scale"][:, b][:, None, None]).half() for b in sel]
         v_parts = [(cache["Vq"][:, b].float() * cache["V_scale"][:, b][:, None, None]).half() for b in sel]
         K = torch.cat(k_parts, dim=1)
@@ -114,97 +193,192 @@ def expand_blocks(cache, sel, nh):
 @torch.no_grad()
 def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 rank=4, exact=False, keep_layers=False, ppl_last=0, sel_mode="union",
-                final_union=False, decode_compress="none"):
+                final_union=False, decode_compress="none", pos_scale=1.0, ntk_scale=1.0):
     """返回 (last_logits, decode_state)；ppl_last>0 时返回最后 ppl_last 个位置的 logits。
 
-    final_union=True：最后一个 chunk（含问题）用 union 口径（v22 验证过能召回），
-    其余 chunk 用 sel_mode（默认 global，快）。needle 召回靠"问题 query 在场"的块。
+    pos_scale<1.0：PI 位置压缩。ntk_scale>1：NTK-aware theta 缩放（保近距离精度）。
+    两者可组合。q/k/v/rope 按 chunk 算（消 128k rope OOM）。
     """
     T = ids.shape[0]
     H = cards.embed[ids].unsqueeze(0)
-    pos = torch.arange(T, device=H.device)
+    pos_all = torch.arange(T, device=H.device, dtype=torch.float32) * pos_scale
     scale = 1.0 / math.sqrt(cards.hd)
     rep = cards.nh // cards.nkv
     decode_state = [None] * cards.L
     logits_out = None
     for l in range(cards.L):
         w = cards.layer(l)
-        x = cards.rms(H, w["n1"])
-        q = (x @ w["wq"].T + w["bq"]).view(1, T, cards.nh, cards.hd).transpose(1, 2)
-        k = (x @ w["wk"].T + w["bk"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
-        v = (x @ w["wv"].T + w["bv"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
-        q, k = cards.rope(q, pos), cards.rope(k, pos)
-        # 一次性建全块缓存（批量 SVD）
-        cache = build_svd_cache(k, v, cards.nkv, cards.nh, cardG, rank, cards.hd, exact=exact)
-        k2 = k.repeat_interleave(rep, 1)
-        v2 = v.repeat_interleave(rep, 1)
-        o = torch.empty((1, cards.nh, T, cards.hd), dtype=q.dtype, device=q.device)
-        last_sel = []
-        for start in range(0, T, chunk):
-            end = min(start + chunk, T)
-            L = end - start
-            qs = q[:, :, start:end]
-            kw = k2[:, :, start:end]
-            vw = v2[:, :, start:end]
-            sc = (qs @ kw.transpose(-1, -2)) * scale
-            causal = torch.triu(torch.ones(L, L, dtype=torch.bool, device=q.device), diagonal=1)
-            sc = sc.masked_fill(causal[None, None], float("-inf"))
-            parts = [(sc, vw)]
-            if start > 0:
-                ks = k2[:, :, :sink]
-                vs = v2[:, :, :sink]
-                parts.append(((qs @ ks.transpose(-1, -2)) * scale, vs))
-                nb = start // cardG
-                if nb > 1 and topk > 0:
-                    rep_k = cache["K_tail"].float()[:, :, :nb]
-                    # 最后一个 chunk（含问题文本）强制 union：问题 query 在场，v22 口径能召回 needle
-                    use_union = (sel_mode == "union") or (final_union and end >= T)
-                    if use_union:
-                        # v20/v22 口径：仅对 chunk 内位置平均，每个 head 各取 topk，再取并集。
-                        # 并集上限 nh*topk 块；远距离 needle 靠 head 多样性被选中（v22 32k 双深度过）。
-                        scc = (qs.float() @ rep_k.float().transpose(-1, -2)) * scale  # [1,nh,L,nb]
-                        score = scc[0].mean(dim=1)                                    # [nh,nb]
-                        idx = torch.topk(score, min(topk, nb), dim=-1).indices.reshape(-1)
-                        sel = sorted({int(x) for x in idx.tolist()})
+        if exact:
+            # ---- 流式路径（v31：任意 T 不 OOM）----
+            # 逐 chunk：x/q/k/v 局部算，K/V 只留 fp16 块列表，注意力就地写回 H。
+            # 等价于批式计算（层内各 chunk 的 H 行互不依赖）。
+            k_blocks, v_blocks, kt_list = [], [], []
+            sink_kv = None
+            recent_kv = None
+            recent = min(chunk, T)
+            for cs in range(0, T, chunk):
+                ce = min(cs + chunk, T)
+                Lc = ce - cs
+                xc = cards.rms(H[:, cs:ce], w["n1"])
+                pos_c = pos_all[cs:ce]
+                qc = (xc @ w["wq"].T + w["bq"]).view(1, Lc, cards.nh, cards.hd).transpose(1, 2)
+                kc = (xc @ w["wk"].T + w["bk"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
+                vc = (xc @ w["wv"].T + w["bv"]).view(1, Lc, cards.nkv, cards.hd).transpose(1, 2)
+                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale), cards.rope(kc, pos_c, ntk_scale=ntk_scale)
+                nb_here = Lc // cardG
+                kb3 = kc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
+                vb3 = vc[:, :, :nb_here * cardG].reshape(cards.nkv, nb_here, cardG, cards.hd)
+                for b in range(nb_here):
+                    k_blocks.append(kb3[:, b].half())
+                    v_blocks.append(vb3[:, b].half())
+                    kt_list.append(kb3[:, b, -1, :].half())
+                if sink_kv is None:
+                    sink_kv = (kc[:, :, :sink].repeat_interleave(rep, 1).half().clone(),
+                               vc[:, :, :sink].repeat_interleave(rep, 1).half().clone())
+                if ce >= T:
+                    recent_kv = (kc[:, :, -recent:].repeat_interleave(rep, 1).half().clone(),
+                                 vc[:, :, -recent:].repeat_interleave(rep, 1).half().clone())
+                qs = qc.float()
+                kw = kc.repeat_interleave(rep, 1).float()
+                vw = vc.repeat_interleave(rep, 1).float()
+                sc = (qs @ kw.transpose(-1, -2)) * scale
+                causal = torch.triu(torch.ones(Lc, Lc, dtype=torch.bool, device=H.device), diagonal=1)
+                sc = sc.masked_fill(causal[None, None], float("-inf"))
+                parts = [(sc, vw)]
+                if cs > 0:
+                    parts.append(((qs @ sink_kv[0].float().transpose(-1, -2)) * scale,
+                                  sink_kv[1].float()))
+                    nb = cs // cardG
+                    if nb > 1 and topk > 0:
+                        rep_k = torch.stack(kt_list[:nb]).float().permute(1, 0, 2) \
+                                    .repeat_interleave(rep, 0).unsqueeze(0)          # [1,nh,nb,hd]
+                        use_union = (sel_mode == "union") or (final_union and ce >= T)
+                        if use_union:
+                            scc = (qs @ rep_k.transpose(-1, -2)) * scale             # [1,nh,Lc,nb]
+                            score = scc[0].mean(dim=1)                               # [nh,nb]
+                            idx = torch.topk(score, min(topk, nb), dim=-1).indices.reshape(-1)
+                            sel = sorted({int(x) for x in idx.tolist()})
+                        else:
+                            score = ((qs @ rep_k.transpose(-1, -2)) * scale).mean(dim=(1, 2))[0]
+                            sel = [int(x) for x in torch.topk(score, min(topk, nb), dim=-1).indices.tolist()]
+                            sel = [x for x in sel if 0 <= x < nb]
+                        if sel:
+                            Ksel = torch.cat([k_blocks[b] for b in sel], dim=1) \
+                                       .repeat_interleave(rep, 0).float().unsqueeze(0)   # [1,nh,Ls,hd]
+                            Vsel = torch.cat([v_blocks[b] for b in sel], dim=1) \
+                                       .repeat_interleave(rep, 0).float().unsqueeze(0)
+                            parts.append(((qs @ Ksel.transpose(-1, -2)) * scale, Vsel))
+                        last_sel = sel
                     else:
-                        # v23 global：跨 head 平均后全局 top-k（压缩更狠，但 v24b 证明 d=0.1 丢 needle）
-                        score = ((qs.float() @ rep_k.float().transpose(-1, -2)) * scale).mean(dim=(1, 2))[0]  # [nb]
-                        sel = torch.topk(score, min(topk, nb), dim=-1).indices.tolist()
-                        sel = [int(x) for x in sel if 0 <= x < nb]
-                    Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
-                    if Ksel is not None:
-                        Ksel = Ksel.repeat_interleave(rep, 1).float()   # [1,nh,sel_len,hd]
-                        Vsel = Vsel.repeat_interleave(rep, 1).float()
-                        scc = (qs @ Ksel.transpose(-1, -2)) * scale
-                        parts.append((scc, Vsel))
-                    last_sel = sel
-                else:
-                    last_sel = []
-            m = torch.stack([p[0].amax(-1) for p in parts], 0).amax(0)
-            Z = 0.0
-            acc = 0.0
-            for sc_, vv_ in parts:
-                e = torch.exp(sc_ - m[..., None])
-                Z = Z + e.sum(-1)
-                acc = acc + torch.matmul(e, vv_)
-            o[:, :, start:end] = (acc / Z[..., None]).to(q.dtype)
-        o = o.transpose(1, 2).reshape(1, T, cards.D)
-        H = H + o @ w["wo"].T
-        X = cards.rms(H, w["n2"]).reshape(T, cards.D)
-        mlp_out = torch.empty_like(X)
-        for start in range(0, T, chunk):
-            end = min(start + chunk, T)
-            Xc = X[start:end]
-            act = F.silu(Xc @ w["wg"].T) * (Xc @ w["wu"].T)
-            mlp_out[start:end] = act @ w["wd"].T
-        H = H + mlp_out.view(1, T, cards.D)
-        # 解码状态：sink 精确 + 最近窗口（fp16）+ 整层 cache 引用（decode 按需检索，不再存展开副本）
-        recent = min(chunk, T)
-        decode_state[l] = {
-            "sink": (k2[:, :, :sink].half().clone(), v2[:, :, :sink].half().clone()),
-            "recent": (k2[:, :, T - recent:T].half().clone(), v2[:, :, T - recent:T].half().clone()),
-            "cache": cache,
-        }
+                        last_sel = []
+                m = torch.stack([p[0].amax(-1) for p in parts], 0).amax(0)
+                Z = 0.0
+                acc = 0.0
+                for sc_, vv_ in parts:
+                    e = torch.exp(sc_ - m[..., None])
+                    Z = Z + e.sum(-1)
+                    acc = acc + torch.matmul(e, vv_)
+                o_c = (acc / Z[..., None]).transpose(1, 2).reshape(1, Lc, cards.D)
+                H[:, cs:ce] += o_c @ w["wo"].T
+                Xc = cards.rms(H[:, cs:ce], w["n2"])
+                act = F.silu(Xc @ w["wg"].T) * (Xc @ w["wu"].T)
+                H[:, cs:ce] += act @ w["wd"].T
+            cache = {"exact": True,
+                     "K_tail": torch.stack(kt_list).permute(1, 0, 2)
+                                     .repeat_interleave(rep, 0).unsqueeze(0),        # [1,nh,nb,hd] fp16
+                     "K": torch.stack(k_blocks).permute(1, 0, 2, 3),                 # [nkv,nb,G,hd] fp16
+                     "V": torch.stack(v_blocks).permute(1, 0, 2, 3)}
+            decode_state[l] = {"sink": sink_kv, "recent": recent_kv, "cache": cache}
+        else:
+            x = cards.rms(H, w["n1"])
+            # 按 chunk 算 q/k/v + rope（消 128k rope OOM）
+            k_full = torch.empty((1, cards.nkv, T, cards.hd), dtype=torch.float32, device=H.device)
+            v_full = torch.empty((1, cards.nkv, T, cards.hd), dtype=torch.float32, device=H.device)
+            q_chunks = []
+            for cs in range(0, T, chunk):
+                ce = min(cs + chunk, T)
+                xc = x[:, cs:ce, :]
+                pos_c = pos_all[cs:ce]
+                qc = (xc @ w["wq"].T + w["bq"]).view(1, -1, cards.nh, cards.hd).transpose(1, 2)
+                kc = (xc @ w["wk"].T + w["bk"]).view(1, -1, cards.nkv, cards.hd).transpose(1, 2)
+                vc = (xc @ w["wv"].T + w["bv"]).view(1, -1, cards.nkv, cards.hd).transpose(1, 2)
+                qc, kc = cards.rope(qc, pos_c, ntk_scale=ntk_scale), cards.rope(kc, pos_c, ntk_scale=ntk_scale)
+                q_chunks.append(qc)
+                k_full[:, :, cs:ce, :] = kc
+                v_full[:, :, cs:ce, :] = vc
+            q = torch.cat(q_chunks, dim=2)   # [1,nh,T,hd]
+            k, v = k_full, v_full
+            # 一次性建全块缓存（批量 SVD）
+            cache = build_svd_cache(k, v, cards.nkv, cards.nh, cardG, rank, cards.hd, exact=exact)
+            k2 = k.repeat_interleave(rep, 1)
+            v2 = v.repeat_interleave(rep, 1)
+            o = torch.empty((1, cards.nh, T, cards.hd), dtype=q.dtype, device=q.device)
+            last_sel = []
+            for start in range(0, T, chunk):
+                end = min(start + chunk, T)
+                L = end - start
+                qs = q[:, :, start:end]
+                kw = k2[:, :, start:end]
+                vw = v2[:, :, start:end]
+                sc = (qs @ kw.transpose(-1, -2)) * scale
+                causal = torch.triu(torch.ones(L, L, dtype=torch.bool, device=q.device), diagonal=1)
+                sc = sc.masked_fill(causal[None, None], float("-inf"))
+                parts = [(sc, vw)]
+                if start > 0:
+                    ks = k2[:, :, :sink]
+                    vs = v2[:, :, :sink]
+                    parts.append(((qs @ ks.transpose(-1, -2)) * scale, vs))
+                    nb = start // cardG
+                    if nb > 1 and topk > 0:
+                        rep_k = cache["K_tail"].float()[:, :, :nb]
+                        # 最后一个 chunk（含问题文本）强制 union：问题 query 在场，v22 口径能召回 needle
+                        use_union = (sel_mode == "union") or (final_union and end >= T)
+                        if use_union:
+                            # v20/v22 口径：仅对 chunk 内位置平均，每个 head 各取 topk，再取并集。
+                            # 并集上限 nh*topk 块；远距离 needle 靠 head 多样性被选中（v22 32k 双深度过）。
+                            scc = (qs.float() @ rep_k.float().transpose(-1, -2)) * scale  # [1,nh,L,nb]
+                            score = scc[0].mean(dim=1)                                    # [nh,nb]
+                            idx = torch.topk(score, min(topk, nb), dim=-1).indices.reshape(-1)
+                            sel = sorted({int(x) for x in idx.tolist()})
+                        else:
+                            # v23 global：跨 head 平均后全局 top-k（压缩更狠，但 v24b 证明 d=0.1 丢 needle）
+                            score = ((qs.float() @ rep_k.float().transpose(-1, -2)) * scale).mean(dim=(1, 2))[0]  # [nb]
+                            sel = torch.topk(score, min(topk, nb), dim=-1).indices.tolist()
+                            sel = [int(x) for x in sel if 0 <= x < nb]
+                        Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
+                        if Ksel is not None:
+                            Ksel = Ksel.repeat_interleave(rep, 1).float()   # [1,nh,sel_len,hd]
+                            Vsel = Vsel.repeat_interleave(rep, 1).float()
+                            scc = (qs @ Ksel.transpose(-1, -2)) * scale
+                            parts.append((scc, Vsel))
+                        last_sel = sel
+                    else:
+                        last_sel = []
+                m = torch.stack([p[0].amax(-1) for p in parts], 0).amax(0)
+                Z = 0.0
+                acc = 0.0
+                for sc_, vv_ in parts:
+                    e = torch.exp(sc_ - m[..., None])
+                    Z = Z + e.sum(-1)
+                    acc = acc + torch.matmul(e, vv_)
+                o[:, :, start:end] = (acc / Z[..., None]).to(q.dtype)
+            o = o.transpose(1, 2).reshape(1, T, cards.D)
+            H = H + o @ w["wo"].T
+            X = cards.rms(H, w["n2"]).reshape(T, cards.D)
+            mlp_out = torch.empty_like(X)
+            for start in range(0, T, chunk):
+                end = min(start + chunk, T)
+                Xc = X[start:end]
+                act = F.silu(Xc @ w["wg"].T) * (Xc @ w["wu"].T)
+                mlp_out[start:end] = act @ w["wd"].T
+            H = H + mlp_out.view(1, T, cards.D)
+            # 解码状态：sink 精确 + 最近窗口（fp16）+ 整层 cache 引用（decode 按需检索，不再存展开副本）
+            recent = min(chunk, T)
+            decode_state[l] = {
+                "sink": (k2[:, :, :sink].half().clone(), v2[:, :, :sink].half().clone()),
+                "recent": (k2[:, :, T - recent:T].half().clone(), v2[:, :, T - recent:T].half().clone()),
+                "cache": cache,
+            }
         if not keep_layers:
             cards.free_layer(l)
     # v27 受控实验：prefill 全 exact，结束后把 cache 压成卡（decode 端按需展开）
@@ -217,6 +391,12 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                 st["cache"] = exact_to_svd_cards(c, int(decode_compress[3:]))
             elif decode_compress == "int8":
                 st["cache"] = exact_to_int8_cards(c)
+            elif decode_compress.startswith("hybrid"):
+                # hybrid4_8: keep_top=4, svd_rank=8
+                parts = decode_compress.split("_")
+                keep_top = int(parts[1]) if len(parts) > 1 else 4
+                svd_rank = int(parts[2]) if len(parts) > 2 else 8
+                st["cache"] = exact_to_hybrid_cards(c, ids, rank=svd_rank, keep_top=keep_top)
     h = cards.rms(H, cards.out_norm).reshape(T, cards.D)
     if ppl_last > 0:
         logits = (h[-ppl_last:] @ cards.head.T).float()
@@ -228,11 +408,11 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
 
 
 @torch.no_grad()
-def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_topk=16):
-    """单步解码。decode_topk>0 时：当前 query 对全部块卡打分，per-head top-k
-    现选现展开（按需重建的原始设计——问题 query 在场，能命中 needle 块）。"""
+def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_topk=16,
+                    pos_scale=1.0, ntk_scale=1.0):
+    """单步解码。pos_scale/ntk_scale 与 prefill 一致。"""
     H = cards.embed[tid].view(1, 1, cards.D)
-    pos = torch.tensor([pos_t], device=H.device)
+    pos = torch.tensor([pos_t * pos_scale], device=H.device, dtype=torch.float32)
     scale = 1.0 / math.sqrt(cards.hd)
     rep = cards.nh // cards.nkv
     for l in range(cards.L):
@@ -241,7 +421,7 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
         q = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)
         k = (x @ w["wk"].T + w["bk"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
         v = (x @ w["wv"].T + w["bv"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
-        q, k = cards.rope(q, pos), cards.rope(k, pos)
+        q, k = cards.rope(q, pos, ntk_scale=ntk_scale), cards.rope(k, pos, ntk_scale=ntk_scale)
         st = decode_state[l]
         rk, rv = st["recent"]
         rk = torch.cat([rk, k.repeat_interleave(rep, 1).half()], dim=2)
@@ -316,10 +496,13 @@ def build_chat_text(messages):
 
 
 class Engine:
-    def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16):
+    def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16,
+                 pos_scale=1.0, ntk_scale=1.0):
         self.cards, self.tok, self.cfg = cards, tok, cfg
         self.max_context, self.max_new = max_context, max_new
         self.decode_topk = decode_topk
+        self.pos_scale = pos_scale
+        self.ntk_scale = ntk_scale
         self.lock = threading.Lock()
 
     def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40):
@@ -347,7 +530,9 @@ class Engine:
                 if step == max_new - 1:
                     break
                 logits = decode_step_v23(tid, pos - 1, self.cards, state,
-                                         decode_topk=self.decode_topk)
+                                         decode_topk=self.decode_topk,
+                                         pos_scale=self.pos_scale,
+                                         ntk_scale=self.ntk_scale)
             yield ("finish", {"finish_reason": finish, "prompt_tokens": n_prompt,
                               "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
                               "total_s": round(time.time() - t0, 2), "cfg": self.cfg})
@@ -451,8 +636,13 @@ def main():
     ap.add_argument("--decode-topk", type=int, default=16,
                     help="decode 每步按当前query做 per-head top-k 检索(0=关)")
     ap.add_argument("--decode-compress", default="none",
-                    choices=["none", "int8", "svd8", "svd16", "svd32"],
-                    help="prefill 全 exact 后把 cache 压成卡(none/int8/svd8/svd16/svd32)")
+                    choices=["none", "int8", "svd8", "svd16", "svd32",
+                             "hybrid4_8", "hybrid4_16", "hybrid8_8", "hybrid4_32"],
+                    help="prefill 全 exact 后把 cache 压成卡(none/int8/svd8/svd16/svd32/hybrid)")
+    ap.add_argument("--pos-scale", type=float, default=1.0,
+                    help="位置压缩比(PI)。32k模型跑128k用0.256 (=32768/128000)")
+    ap.add_argument("--ntk-scale", type=float, default=1.0,
+                    help="NTK-aware theta缩放。2×外推用2，4×外推用4")
     ap.add_argument("--rank", type=int, default=4)
     ap.add_argument("--exact", action="store_true", help="禁用 SVD，存精确块")
     ap.add_argument("--ppl-only", action="store_true")
@@ -467,7 +657,8 @@ def main():
     torch.set_num_threads(args.threads)
     cfg = dict(chunk=args.chunk, sink=args.sink, cardG=args.cardG, topk=args.topk,
                rank=args.rank, exact=args.exact, sel_mode=args.sel_mode,
-               final_union=args.final_union, decode_compress=args.decode_compress)
+               final_union=args.final_union, decode_compress=args.decode_compress,
+               pos_scale=args.pos_scale, ntk_scale=args.ntk_scale)
     print(f"[acn-v23] loading cards ...", flush=True)
     t0 = time.time()
     cards = Cards(args.cards, device=args.device, dtype=torch.float32)
@@ -483,7 +674,8 @@ def main():
         return
 
     ENGINE = Engine(cards, tok, cfg, max_context=args.max_context, max_new=args.max_new,
-                    decode_topk=args.decode_topk)
+                    decode_topk=args.decode_topk, pos_scale=args.pos_scale,
+                    ntk_scale=args.ntk_scale)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"[acn-v23] listening http://{args.host}:{args.port}/v1", flush=True)
     srv.serve_forever()
