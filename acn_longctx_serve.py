@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""ACN 长上下文服务：流式记忆注意力 prefill（chunk 内因果 + sink + 块卡）+ OpenAI 兼容接口。
+
+复用 acn_serve 的 Handler / Engine；把 prefill_lm / decode_step_lm 换成流式记忆版：
+  - prefill：每 chunk（默认 1024）只看本 chunk 因果 + 前 sink 个精确 token + 更早的块卡（G=16）
+  - decode：新 token 看全 KV（fp16 存，用时转 fp32）
+  - 可选 recon（layer-0 K/V 用重建版）
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import time
+from http.server import ThreadingHTTPServer
+
+import torch
+import torch.nn.functional as F
+from tokenizers import Tokenizer
+
+import acn_serve
+from acn_infer_v3 import Cards
+
+IM_END, EOT = 151645, 151643
+
+
+def prefill_stream_lm(ids, cards, kv, attn_f, cache_layers, recon=None,
+                      chunk=1024, sink=16, G=16, kv_dtype=torch.float16):
+    T = ids.shape[0]
+    H = cards.embed[ids].unsqueeze(0)
+    pos = torch.arange(T, device=H.device)
+    scale = 1.0 / math.sqrt(cards.hd)
+    for l in range(cards.L):
+        w = cards.layer(l)
+        x = cards.rms(H, w["n1"])
+        q = (x @ w["wq"].T + w["bq"]).view(1, T, cards.nh, cards.hd).transpose(1, 2)
+        k = (x @ w["wk"].T + w["bk"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
+        v = (x @ w["wv"].T + w["bv"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
+        q, k = cards.rope(q, pos), cards.rope(k, pos)
+        if l == 0 and recon is not None:
+            k_hat, v_hat = recon.reconstruct_kv(ids)
+            k = k_hat.unsqueeze(0)
+            v = v_hat.unsqueeze(0)
+        kv[l] = (k.to(kv_dtype), v.to(kv_dtype))
+        k2, v2 = k, v
+        if cards.nkv != cards.nh:
+            rep = cards.nh // cards.nkv
+            k2 = k.repeat_interleave(rep, 1)
+            v2 = v.repeat_interleave(rep, 1)
+        o = torch.empty((1, cards.nh, T, cards.hd), dtype=q.dtype, device=q.device)
+        for start in range(0, T, chunk):
+            end = min(start + chunk, T)
+            L = end - start
+            qs = q[:, :, start:end]
+            kw = k2[:, :, start:end]
+            vw = v2[:, :, start:end]
+            sc = (qs @ kw.transpose(-1, -2)) * scale
+            causal = torch.triu(torch.ones(L, L, dtype=torch.bool, device=q.device), diagonal=1)
+            sc = sc.masked_fill(causal[None, None], float("-inf"))
+            parts = [(sc, vw)]
+            if start > 0:
+                ks = k2[:, :, :sink]
+                vs = v2[:, :, :sink]
+                scs = (qs @ ks.transpose(-1, -2)) * scale
+                parts.append((scs, vs))
+                ncards = start // G
+                if ncards > 1:
+                    kt = k2[:, :, G - 1::G][:, :, 1:ncards]
+                    vv = v2[:, :, G:ncards * G].reshape(1, cards.nh, ncards - 1, G, cards.hd).mean(3)
+                    scc = (qs @ kt.transpose(-1, -2)) * scale
+                    parts.append((scc, vv))
+            m = torch.stack([p[0].amax(-1) for p in parts], 0).amax(0)
+            Z = 0.0
+            acc = 0.0
+            for sc_, vv_ in parts:
+                e = torch.exp(sc_ - m[..., None])
+                Z = Z + e.sum(-1)
+                acc = acc + torch.matmul(e, vv_)
+            o[:, :, start:end] = acc / Z[..., None]
+        o = o.transpose(1, 2).reshape(1, T, cards.D)
+        H = H + o @ w["wo"].T
+        X = cards.rms(H, w["n2"]).reshape(T, cards.D)
+        act = F.silu(X @ w["wg"].T) * (X @ w["wu"].T)
+        H = H + (act @ w["wd"].T).view(1, T, cards.D)
+        if not cache_layers:
+            cards.free_layer(l)
+    h = cards.rms(H[:, -1:], cards.out_norm).reshape(1, cards.D)
+    return h @ cards.head.T
+
+
+def decode_step_stream(tid, pos_t, cards, kv, attn_f, cache_layers):
+    H = cards.embed[tid].view(1, 1, cards.D)
+    pos = torch.tensor([pos_t], device=H.device)
+    scale = 1.0 / math.sqrt(cards.hd)
+    for l in range(cards.L):
+        w = cards.layer(l)
+        x = cards.rms(H, w["n1"])
+        q = (x @ w["wq"].T + w["bq"]).view(1, 1, cards.nh, cards.hd).transpose(1, 2)
+        k = (x @ w["wk"].T + w["bk"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
+        v = (x @ w["wv"].T + w["bv"]).view(1, 1, cards.nkv, cards.hd).transpose(1, 2)
+        q, k = cards.rope(q, pos), cards.rope(k, pos)
+        pk, pv = kv[l]
+        k = torch.cat([pk, k.to(pk.dtype)], dim=2)
+        v = torch.cat([pv, v.to(pv.dtype)], dim=2)
+        kv[l] = (k, v)
+        k2, v2 = k, v
+        if cards.nkv != cards.nh:
+            rep = cards.nh // cards.nkv
+            k2 = k.repeat_interleave(rep, 1)
+            v2 = v.repeat_interleave(rep, 1)
+        s = (q.float() @ k2.float().transpose(-1, -2)) * scale
+        s = acn_serve.mask_attn_top_frac_last(s, attn_f)
+        o = (torch.softmax(s, dim=-1) @ v2.float()).to(q.dtype).transpose(1, 2).reshape(1, 1, cards.D)
+        H = H + o @ w["wo"].T
+        X = cards.rms(H, w["n2"]).reshape(1, cards.D)
+        act = F.silu(X @ w["wg"].T) * (X @ w["wu"].T)
+        H = H + (act @ w["wd"].T).view(1, 1, cards.D)
+        if not cache_layers:
+            cards.free_layer(l)
+    h = cards.rms(H, cards.out_norm).reshape(1, cards.D)
+    return h @ cards.head.T
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cards", default="cards15b_int8_official")
+    ap.add_argument("--tokenizer",
+                    default=r"D:\Users\Administrator\Documents\deepseek-harness\default-workspace\acn-lab\models\tokenizer_qwen2.5-1.5b\tokenizer.json")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8090)
+    ap.add_argument("--model", default="acn-1.5b")
+    ap.add_argument("--max-context", type=int, default=32768)
+    ap.add_argument("--max-new", type=int, default=64)
+    ap.add_argument("--attn-f", type=float, default=1.0)
+    ap.add_argument("--cache-layers", action="store_true")
+    ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
+    ap.add_argument("--chunk", type=int, default=1024)
+    ap.add_argument("--sink", type=int, default=16)
+    ap.add_argument("--G", type=int, default=16)
+    ap.add_argument("--kv-dtype", default="fp16", choices=["fp16", "fp32"])
+    ap.add_argument("--recon-ckpt", default="")
+    ap.add_argument("--recon-small-model",
+                    default=r"D:\Users\Administrator\Documents\deepseek-harness\default-workspace\runs\ms_cache\Qwen\Qwen2___5-0___5B")
+    ap.add_argument("--recon-corpus", default="data/corpus_wiki200k.txt")
+    ap.add_argument("--recon-max-entropy", type=float, default=1.5)
+    args = ap.parse_args()
+
+    global MODEL_NAME, ENGINE
+    acn_serve.MODEL_NAME = args.model
+    torch.set_num_threads(args.threads)
+
+    kv_dtype = torch.float16 if args.kv_dtype == "fp16" else torch.float32
+    acn_serve.prefill_lm = lambda ids, cards, kv, attn_f, cache_layers, recon=None: prefill_stream_lm(
+        ids, cards, kv, attn_f, cache_layers, recon, chunk=args.chunk, sink=args.sink, G=args.G, kv_dtype=kv_dtype)
+    acn_serve.decode_step_lm = decode_step_stream
+
+    print(f"[acn-longctx] loading cards from {args.cards} ...", flush=True)
+    t0 = time.time()
+    cards = Cards(args.cards, device=args.device, dtype=torch.float32)
+    tok = Tokenizer.from_file(args.tokenizer)
+    recon = None
+    if args.recon_ckpt:
+        from acn_recon import ReconEngine
+        print("[acn-longctx] loading recon engine ...", flush=True)
+        recon = ReconEngine(cards, tok, args.recon_ckpt, args.recon_small_model, args.recon_corpus,
+                            device=args.device,
+                            max_entropy=(args.recon_max_entropy if args.recon_max_entropy > 0 else None))
+        print(f"[acn-longctx] recon ready {time.time()-t0:.1f}s", flush=True)
+    ENGINE = acn_serve.Engine(cards, tok, max_context=args.max_context, max_new=args.max_new,
+                              attn_f=args.attn_f, cache_layers=args.cache_layers, recon=recon)
+    acn_serve.ENGINE = ENGINE
+    print(f"[acn-longctx] ready {time.time()-t0:.1f}s | http://{args.host}:{args.port}/v1 | "
+          f"max_context={args.max_context} chunk={args.chunk} sink={args.sink} G={args.G} kv={args.kv_dtype}", flush=True)
+    srv = ThreadingHTTPServer((args.host, args.port), acn_serve.Handler)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
