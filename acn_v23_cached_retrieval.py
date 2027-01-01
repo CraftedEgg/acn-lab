@@ -710,7 +710,27 @@ class Engine:
                             if b not in seen:
                                 seen.add(b)
                                 sel_list.append(b)
-                sel = sorted(sel_list[:max_blocks])
+                # 稀疏词面通道：问题 token（末尾 80，稀有）与块 token 重叠 → 补进预算
+                from collections import Counter as _C
+                _cnt = _C(ids)
+                _qtok = [t for t in ids[-80:] if t not in specials and _cnt[t] < 50]
+                _qset = set(_qtok)
+                _lex = []
+                if _qset:
+                    _nb_tot = len(ids) // G
+                    _sc = []
+                    for b in range(_nb_tot):
+                        blk = ids[b * G:(b + 1) * G]
+                        c_ = sum(1 for t in blk if t in _qset)
+                        if c_ > 0:
+                            _sc.append((c_, b))
+                    _sc.sort(key=lambda x: (-x[0], x[1]))
+                    _lex = [b for _, b in _sc[:20]]
+                _lex_set = set(_lex)
+                _rest = [b for b in sel_list if b not in _lex_set]
+                sel = sorted(list(_lex_set) + _rest[:max(0, max_blocks - len(_lex_set))])
+                if _lex:
+                    print(f"[reread] lexical_blocks={len(_lex)} top={_lex[:8]}", flush=True)
                 del state1
                 try:
                     torch.cuda.empty_cache()
