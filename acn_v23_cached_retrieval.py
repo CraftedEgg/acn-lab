@@ -708,7 +708,8 @@ class Engine:
                               max(1, self.max_context - n_prompt))
                 cfg2 = dict(self.cfg)
                 cfg2.update(yarn_factor=1.0, ntk_scale=1.0, pos_scale=1.0,
-                            prefill_rebase=False, final_only_retr=False)
+                            prefill_rebase=False, final_only_retr=False,
+                            topk=1024)   # 第二遍 ≤32k：topk≥块数 → union 覆盖全部块 = 全注意力
                 if self.debug_block >= 0 and self.debug_block in sel:
                     ni = sel.index(self.debug_block)
                     print(f"[reread] debug_block {self.debug_block} -> new_block {ni}", flush=True)
