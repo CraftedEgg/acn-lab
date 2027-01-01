@@ -703,8 +703,19 @@ class Engine:
                 suffix = ids[-self.reread_suffix:]
                 # 预算 30000（32k 全注意力在 T4 上会 OOM，v45 的 29k 可跑）
                 max_blocks = max(1, (30500 - len(prefix) - len(suffix)) // G)
-                ranked = sorted(sel_count.items(), key=lambda kv: (-kv[1], kv[0]))
-                sel = sorted(b for b, _ in ranked[:max_blocks])
+                # 层优先级：layer0（v44 证明含 d0.1/d0.9 needle）→ 最后一层（v47 证明 32k d0.1 的 51 在 l27）→ 中间层
+                nL = len(state1) if isinstance(state1, (list, tuple)) else 0
+                order = ([0, nL - 1] + [l for l in range(nL) if l not in (0, nL - 1)]) if nL else []
+                seen = set()
+                sel_list = []
+                for l in order:
+                    stl = state1[l]
+                    if stl and stl.get("final_sel"):
+                        for b in stl["final_sel"]:
+                            if b not in seen:
+                                seen.add(b)
+                                sel_list.append(b)
+                sel = sorted(sel_list[:max_blocks])
                 if self.debug_block >= 0:
                     nb_ = {b: sel_count.get(b, 0) for b in
                            (self.debug_block - 1, self.debug_block, self.debug_block + 1)}
