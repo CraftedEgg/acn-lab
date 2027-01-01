@@ -530,14 +530,14 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
         sc = (q @ allK.transpose(-1, -2)) * scale
         if debug_block >= 0 and l == 0 and not rebase:
             try:
-                w = torch.softmax(sc, dim=-1)                        # [1,nh,1,N]
+                aw = torch.softmax(sc, dim=-1)                        # [1,nh,1,N]（勿用 w，外层 w 是层权重）
                 cache_d = st.get("cache")
                 if cache_d is not None and "K" in cache_d:
                     G_ = cache_d["K"].shape[2]
                     R_ = rk.shape[2]
                     S_ = st["sink"][0].shape[2]
-                    nb_sel = (w.shape[-1] - R_ - S_) // G_
-                    bw = w[0, :, 0, R_ + S_:].reshape(cards.nh, nb_sel, G_).sum(-1)  # [nh,nb_sel]
+                    nb_sel = (aw.shape[-1] - R_ - S_) // G_
+                    bw = aw[0, :, 0, R_ + S_:].reshape(cards.nh, nb_sel, G_).sum(-1)  # [nh,nb_sel]
                     mw = bw.mean(0)
                     topv, topi = torch.topk(mw, min(3, nb_sel))
                     top_blocks = [int(sel[int(i)]) for i in topi.tolist()]

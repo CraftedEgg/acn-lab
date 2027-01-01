@@ -151,4 +151,9 @@ lg_y = decode_step_v23(tid, T, cards, state_y, decode_topk=8, yarn_factor=2.0)
 assert lg_y.shape == (1, 1000)
 print("[9] yarn_factor=2 prefill+decode OK")
 
+# debug_block 路径（防变量名覆盖之类低级错误）
+lg_dbg = decode_step_v23(tid, T, cards, state_s, decode_topk=8, debug_block=0)
+assert lg_dbg.shape == (1, 1000)
+print("[10] debug_block decode OK")
+
 print("SMOKE OK")
