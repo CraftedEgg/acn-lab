@@ -528,6 +528,28 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024, decode_top
         allK = torch.cat([p[0] for p in parts], dim=2)
         allV = torch.cat([p[1] for p in parts], dim=2)
         sc = (q @ allK.transpose(-1, -2)) * scale
+        if debug_block >= 0 and l == 0 and not rebase:
+            try:
+                w = torch.softmax(sc, dim=-1)                        # [1,nh,1,N]
+                cache_d = st.get("cache")
+                if cache_d is not None and "K" in cache_d:
+                    G_ = cache_d["K"].shape[2]
+                    R_ = rk.shape[2]
+                    S_ = st["sink"][0].shape[2]
+                    nb_sel = (w.shape[-1] - R_ - S_) // G_
+                    bw = w[0, :, 0, R_ + S_:].reshape(cards.nh, nb_sel, G_).sum(-1)  # [nh,nb_sel]
+                    mw = bw.mean(0)
+                    topv, topi = torch.topk(mw, min(3, nb_sel))
+                    top_blocks = [int(sel[int(i)]) for i in topi.tolist()]
+                    try:
+                        ii = sel.index(debug_block)
+                        mass = float(bw[:, ii].mean())
+                    except ValueError:
+                        mass = -1.0
+                    print(f"[dbg] attn l=0 needle_mass={mass:.5f} top_blocks={top_blocks} "
+                          f"top_mass={[round(float(v), 4) for v in topv.tolist()]}", flush=True)
+            except Exception as e:
+                print("[dbg] attn err", repr(e)[:120], flush=True)
         o = (torch.softmax(sc, dim=-1) @ allV).transpose(1, 2).reshape(1, 1, cards.D)
         H = H + o @ w["wo"].T
         X = cards.rms(H, w["n2"]).reshape(1, cards.D)
