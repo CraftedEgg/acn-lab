@@ -47,14 +47,17 @@ class DirectRecon(nn.Module):
     components (aligned with the per-block SVD floor). Cards carry c vectors per head per block.
     """
 
-    def __init__(self, nkv, c, G, hd, hidden=0):
+    def __init__(self, nkv, c, G, hd, hidden=0, v_from_k=False):
         super().__init__()
         self.nkv, self.c, self.G, self.hd = nkv, c, G, hd
+        self.v_from_k = bool(v_from_k)
         s = 1.0 / math.sqrt(G)
         self.EK = nn.Parameter(torch.randn(nkv, c, G) * s)      # K encode (unconstrained)
         self.EV = nn.Parameter(torch.randn(nkv, c, G) * s)      # V encode (unconstrained)
         self.DK = nn.Parameter(torch.randn(nkv, G, c) * s)      # K decode
         self.DV = nn.Parameter(torch.randn(nkv, G, c) * s)      # V decode
+        if self.v_from_k:
+            self.WVK = nn.Parameter(torch.zeros(nkv, hd, hd))   # LowRAM: V base = K_hat @ WVK
 
     def pool(self, kb, vb):
         # kb,vb [B,nkv,G,hd] -> ks,vs [B,nkv,c,hd]
@@ -69,6 +72,15 @@ class DirectRecon(nn.Module):
         return khat, vhat
 
     def forward(self, kb, vb):
+        if self.v_from_k:
+            # LowRAM-style: V 的基线由重建出来的 K 线性预测，残差才编码进卡
+            ks = torch.einsum("hcg,bhgd->bhcd", self.EK, kb)
+            khat = torch.einsum("hgc,bhcd->bhgd", self.DK, ks)
+            vbase = torch.einsum("bhgd,hde->bhge", khat, self.WVK)
+            resid = vb - vbase
+            rs = torch.einsum("hcg,bhgd->bhcd", self.EV, resid)
+            vhat = vbase + torch.einsum("hgc,bhcd->bhgd", self.DV, rs)
+            return khat, vhat
         ks, vs = self.pool(kb, vb)
         return self.recon(ks, vs)
 
@@ -184,8 +196,8 @@ def collect_layer_kv(cards, ids_t, layers, slice_len=2048, log_every=50):
 
 # ---------------------------------------------------------------- train
 
-def train_model(KB, VB, nkv, c, G, hd, steps, batch, lr, device, log_every=1000, hold_frac=0.05):
-    model = DirectRecon(nkv, c, G, hd).to(device)
+def train_model(KB, VB, nkv, c, G, hd, steps, batch, lr, device, log_every=1000, hold_frac=0.05, v_from_k=False):
+    model = DirectRecon(nkv, c, G, hd, v_from_k=v_from_k).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=1e-4)
     n = KB.shape[0]
     hold = max(1, int(n * hold_frac))
@@ -212,6 +224,77 @@ def train_model(KB, VB, nkv, c, G, hd, steps, batch, lr, device, log_every=1000,
                 rv = ((vh - hvb).pow(2).sum(dim=(-1, -2)) / hvb.pow(2).sum(dim=(-1, -2)).clamp_min(1e-8)).mean().item()
             print(f"  [step {step}] loss={loss.item():.4f} hold_cos K={ck:.4f} V={cv:.4f} hold_rel K={rk:.4f} V={rv:.4f} elapsed={time.time()-t0:.1f}s", flush=True)
     return model, {"hold_cos_k": ck, "hold_cos_v": cv, "hold_rel_k": rk, "hold_rel_v": rv}
+
+
+# ---------------------------------------------------------------- healing (grad-enabled)
+
+def forward_multilayer_recon_grad(cards, tids, models, G, keep_layers=False):
+    """同 forward_multilayer_recon，但不加 no_grad：梯度经 recon K/V 回传到解码器（healing 蒸馏用）。"""
+    T = tids.shape[0]
+    H = cards.embed[tids].unsqueeze(0)
+    pos = torch.arange(T, device=H.device)
+    causal = torch.triu(torch.ones(T, T, dtype=torch.bool, device=H.device), diagonal=1)
+    scale = 1.0 / math.sqrt(cards.hd)
+    for l in range(cards.L):
+        w = cards.layer(l)
+        x = cards.rms(H, w["n1"])
+        q = lin(x, w["wq"], w["bq"]).view(1, T, cards.nh, cards.hd).transpose(1, 2)
+        k = lin(x, w["wk"], w["bk"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
+        v = lin(x, w["wv"], w["bv"]).view(1, T, cards.nkv, cards.hd).transpose(1, 2)
+        q, k = cards.rope(q, pos), cards.rope(k, pos)
+        if l in models:
+            mem = BlockReconMem(models[l], cards.nkv, G, cards.hd)
+            o = recon_attn(q[0], k[0], v[0], mem, cards.nkv, cards.nh, G).transpose(0, 1).reshape(T, cards.D)
+            o = o.view(1, T, cards.D)
+        else:
+            if cards.nkv != cards.nh:
+                rep = cards.nh // cards.nkv
+                k2 = k.repeat_interleave(rep, 1)
+                v2 = v.repeat_interleave(rep, 1)
+            else:
+                k2, v2 = k, v
+            sc = (q @ k2.transpose(-1, -2)) * scale
+            sc = sc.masked_fill(causal[None, None], float("-inf"))
+            o = (torch.softmax(sc, dim=-1) @ v2).transpose(1, 2).reshape(1, T, cards.D)
+        H = H + o @ w["wo"].T
+        X = cards.rms(H, w["n2"]).reshape(T, cards.D)
+        act = F.silu(X @ w["wg"].T) * (X @ w["wu"].T)
+        H = H + (act @ w["wd"].T).view(1, T, cards.D)
+        if not keep_layers:
+            cards.free_layer(l)
+    h = cards.rms(H, cards.out_norm).reshape(T, cards.D)
+    return h @ cards.head.T
+
+
+def heal_train(models, cards, ids, G, steps, T, lr, device, log_every=50, seed=0):
+    """Healing 蒸馏：冻结主模型权重，只训练重建器；loss = KL(p_exact || p_recon)（逐 token 平均）。"""
+    params = []
+    for m in models.values():
+        m.to(device)
+        params += list(m.parameters())
+    opt = torch.optim.Adam(params, lr=lr)
+    n = ids.numel()
+    rng = torch.Generator().manual_seed(seed)
+    t0 = time.time()
+    last_kl = float("nan")
+    for l in range(cards.L):
+        cards.layer(l)  # 预热到 cache：healing 全程不 free，避免每步 28 次 np.load
+    for step in range(steps):
+        start = int(torch.randint(0, max(1, n - T), (1,), generator=rng))
+        tids = ids[start:start + T].to(device)
+        with torch.no_grad():
+            logits_t = full_forward(tids, cards, None, 1.0, 1.0, keep_layers=True)
+            p_t = torch.softmax(logits_t.float(), dim=-1)
+        logits_r = forward_multilayer_recon_grad(cards, tids, models, G, keep_layers=True)
+        logp_r = torch.log_softmax(logits_r.float(), dim=-1)
+        kl = F.kl_div(logp_r, p_t, reduction="batchmean")
+        opt.zero_grad(set_to_none=True)
+        kl.backward()
+        opt.step()
+        last_kl = kl.item()
+        if step % log_every == 0 or step == steps - 1:
+            print(f"  [heal step {step}] kl={kl.item():.4f} elapsed={time.time()-t0:.1f}s", flush=True)
+    return models, {"heal_kl": last_kl, "heal_steps": steps, "heal_T": T}
 
 
 # ---------------------------------------------------------------- eval
@@ -303,6 +386,11 @@ def main():
     ap.add_argument("--eval-test-starts", default="0,3072")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--v-from-k", action="store_true", help="LowRAM 风格：V=K_hat@W + 残差卡")
+    ap.add_argument("--heal-steps", type=int, default=0, help="healing 蒸馏步数（0=关）")
+    ap.add_argument("--heal-T", type=int, default=256)
+    ap.add_argument("--heal-lr", type=float, default=3e-4)
+    ap.add_argument("--heal-log-every", type=int, default=50)
     ap.add_argument("--save-ckpt", action="store_true")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
@@ -330,7 +418,7 @@ def main():
                                  dtype=torch.long, device=dev)
             KB, VB = build_l0_region(cards, ids_t, G)
             print(f"[data L{layer}] {KB.shape[0]} blocks ready {time.time()-t0:.1f}s", flush=True)
-            m, info = train_model(KB, VB, nkv, args.cs, G, hd, args.steps, args.batch, args.lr, dev)
+            m, info = train_model(KB, VB, nkv, args.cs, G, hd, args.steps, args.batch, args.lr, dev, v_from_k=args.v_from_k)
             models[layer] = m
             train_info[layer] = info
             del KB, VB
@@ -344,7 +432,7 @@ def main():
             K, V = kv_all[layer]
             KB, VB = to_blocks(K, V, nkv, G, hd)
             print(f"[data L{layer}] {KB.shape[0]} blocks", flush=True)
-            m, info = train_model(KB, VB, nkv, args.cs, G, hd, args.steps, args.batch, args.lr, dev)
+            m, info = train_model(KB, VB, nkv, args.cs, G, hd, args.steps, args.batch, args.lr, dev, v_from_k=args.v_from_k)
             models[layer] = m
             train_info[layer] = info
             del kv_all[layer], KB, VB
@@ -358,11 +446,21 @@ def main():
         for st in [int(x) for x in args.eval_test_starts.split(",") if x.strip() != ""]:
             eval_sets.append((f"eval@{st}", [ids2[st: st + args.T_test]]))
 
+    heal_info = {}
+    if args.heal_steps > 0:
+        print(f"\n[heal] steps={args.heal_steps} T={args.heal_T} lr={args.heal_lr}", flush=True)
+        hs = max(0, args.train_start)
+        he = args.train_start + args.train_tokens if args.mode == "single" else args.train_start + args.collect_tokens
+        he = min(he, len(ids))
+        ids_h = torch.tensor(ids[hs:he], dtype=torch.long, device=dev)
+        models, heal_info = heal_train(models, cards, ids_h, G, args.heal_steps, args.heal_T,
+                                       args.heal_lr, dev, log_every=args.heal_log_every)
+
     print(f"\n[eval] mode={args.mode} layers={sorted(models.keys())} c={args.cs}", flush=True)
     res, summary = eval_slices(cards, tok, models, G, eval_sets, dev)
     print(f"[summary] {json.dumps(summary, ensure_ascii=False)}", flush=True)
 
-    out = {"config": vars(args), "train_info": {str(k): v for k, v in train_info.items()},
+    out = {"config": vars(args), "train_info": {str(k): v for k, v in train_info.items()}, "heal_info": heal_info,
            "results": res, "summary": summary}
     outp = args.out or f"runs/v4_{'compose' if args.mode=='compose' else 'single'}_L{'-'.join(map(str, sorted(models.keys())))}_c{args.cs}.json"
     Path(outp).parent.mkdir(parents=True, exist_ok=True)
