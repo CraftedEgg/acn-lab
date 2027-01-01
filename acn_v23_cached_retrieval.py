@@ -124,6 +124,8 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
                     sel = [int(x) for x in sel.tolist() if 0 <= x < nb]
                     Ksel, Vsel = expand_blocks(cache, sel, cards.nh)
                     if Ksel is not None:
+                        Ksel = Ksel.repeat_interleave(rep, 1)   # [1,nh,sel_len,hd]
+                        Vsel = Vsel.repeat_interleave(rep, 1)
                         scc = (qs @ Ksel.transpose(-1, -2)) * scale
                         parts.append((scc, Vsel))
                     last_sel = sel
@@ -150,6 +152,9 @@ def prefill_v23(ids, cards, chunk=1024, sink=16, cardG=64, topk=128,
         # 解码状态：sink 精确 + 最近 chunk 精确 + 上次选中的重建块（有界内存）
         recent = min(chunk, T)
         Ksel, Vsel = expand_blocks(cache, last_sel, cards.nh)
+        if Ksel is not None:
+            Ksel = Ksel.repeat_interleave(rep, 1)
+            Vsel = Vsel.repeat_interleave(rep, 1)
         decode_state[l] = {
             "sink": (k2[:, :, :sink].clone(), v2[:, :, :sink].clone()),
             "recent": (k2[:, :, T - recent:T].clone(), v2[:, :, T - recent:T].clone()),
@@ -187,8 +192,8 @@ def decode_step_v23(tid, pos_t, cards, decode_state, recent_max=1024):
             rk, rv = rk[:, :, -recent_max:], rv[:, :, -recent_max:]
         st["recent"] = (rk, rv)
         parts = [(rk, rv)]
-        sk, sv = st["sink"]
-        parts.append((sk, sv))
+        ks, vs = st["sink"]
+        parts.append((ks, vs))
         Ksel, Vsel = st["selected"]
         if Ksel is not None:
             parts.append((Ksel, Vsel))
