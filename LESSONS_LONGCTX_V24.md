@@ -95,6 +95,7 @@
 | v46–v49（reread 对照 + 并集修复） | 32k reread d0.9 ✅ / d0.1 ❌ → 各层 final_sel 并集修复后 32k **双过** | `v46..v49-run1` |
 | v50–v53（64k reread 迭代） | 预算截断 needle 块 → 层优先级并集（l0→l27→l13）后块都在但只答前几位 | `v50..v53-run1` |
 | **v54（64k reread 终版）** | **d0.9 ✅ 739104 / d0.1 ✅ 739104**（sel 460 块，prompt 30424，prefill+decode 全注意力 decode_topk=1024） | `v54-run1` |
+| **v57（128k reread 终版）** | **d0.9 ✅ 739104 / d0.1 ✅ 739104**（yarn4 第一遍 + 层优先级并集 + 词面 top-60 通道；dbg_lex 3/5，new_prompt 30488） | `v57-run1` |
 | **有损 KV 压缩总结** | 五条路全死（SVD×2 + 训练×2 + healing + hybrid）；attention 软投票对任何 K/V 近似零容忍；只有 int8（近无损 2×）能过 | |
 | **认知修正** | v22 topk=128 = per-head 并集 ≈97% 块 = **近似全量注意力**；此前"3.5× 削减"是误读 | v25 分析 |
 | 无检索压缩（win/card/topk卡） | 32k PPL +4.19%~+6.65%，needle 全挂 | v10b–v13 |
