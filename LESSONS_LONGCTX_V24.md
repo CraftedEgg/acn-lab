@@ -67,6 +67,17 @@
   3. **便宜的先跑**（基线 5 分钟）再跑贵的（ACN 48 分钟），顺序反过来就把代价从 3 分钟放大到 1 小时。
 - **修复手法**：transformers 32k 全注意力改为分块 prefill（chunk=512 + KV cache，数值等价，不一次性铺注意力矩阵）；本地 CPU 冒烟（分块 vs 整段 margin 一致）通过后，v59 只补跑基线。
 
+### 1.8 v62 教训：transformers 5.x 配置字段变了 + 服务挂了 wait 空等
+
+- **事故**：v62 跑 full+YaRN 基线时，服务启动即崩，`KeyError: 'rope_type'`（`modeling_qwen2.py:58` 读 `self.config.rope_parameters["rope_type"]`）；而 notebook 的 `wait()` 只轮询 `/health`，没检查子进程是否已退出，白白空等到 800s 超时才继续跑 ACN。ACN 单针本身答对了（126225，373.4s），但整轮白等约 13 分钟。
+- **根因 1（API 变更）**：Kaggle 环境是 transformers 5.x（配置是 strict dataclass），RoPE 参数统一收进 `cfg.rope_parameters`，key 用 `rope_type` / `factor` / `original_max_position_embeddings` / `rope_theta`；旧写法 `cfg.rope_scaling = {"type": "yarn", ...}` 在新版加载后不生效，`rope_parameters` 里缺 `rope_type` 就崩。旧版 transformer（4.x）用 `rope_scaling` + `type`。
+- **根因 2（等待不识死）**：只等 HTTP 200，不等进程存活。子进程崩了还空转轮询。
+- **规则**：
+  1. 用第三方库的新版本 API 前先打印版本、读对应版本的字段名；旧字段名（rope_scaling/type/rope_theta）在新版可能静默失效或 KeyError；
+  2. 服务端启动等待必须同时检查「子进程是否还活着」：`p.poll() is not None` → 立即失败并打印 returncode，不做无谓轮询；
+  3. 任何 `KeyError: 'xxx'` 先看是新版把字段搬进了嵌套 dict（本例：`rope_parameters`），不要先怀疑权重/显存。
+- **修复手法**（`full_yarn_server.py`）：按版本写 `cfg.rope_parameters`（5.x）或 `cfg.rope_scaling`（4.x）；cache API 用 `inspect.signature(MODEL.forward)` 探测 `cache` / `past_key_values`，输出取 `out.cache` / `out.past_key_values`；加载 dtype 参数按主版本选 `dtype` / `torch_dtype`；启动打印 `transformers.__version__` 与实际 rope 配置。
+
 ---
 
 ## 2. 已定型的事实表（别再重新争论）
