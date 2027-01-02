@@ -23,6 +23,7 @@ def main():
     ap.add_argument("--max-len", type=int, default=32768)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--dtype", default="float16")
+    ap.add_argument("--chunk", type=int, default=512)
     args = ap.parse_args()
 
     items = json.load(open(args.data, encoding="utf-8"))
@@ -45,8 +46,15 @@ def main():
             ids = ids[:h] + ids[-(args.max_len - h):]
         t0 = time.time()
         with torch.no_grad():
-            hs = model.model(input_ids=torch.tensor([ids], device=args.device)).last_hidden_state[:, -1]
-            logits = model.lm_head(hs)[0].cpu()
+            ids_t = torch.tensor([ids], device=args.device)
+            past = None
+            logits = None
+            for st in range(0, len(ids), args.chunk):
+                part = ids_t[:, st:st + args.chunk]
+                out = model(input_ids=part, past_key_values=past, use_cache=True)
+                past = out.past_key_values
+                logits = out.logits[0, -1].float().cpu()
+            del past
         probs = letter_logprobs(logits)
         pred, ok, margin = summarize(probs, it["answer"])
         row = {"id": it["_id"], "gold": it["answer"], "pred": pred, "ok": bool(ok),
