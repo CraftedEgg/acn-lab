@@ -654,7 +654,8 @@ def build_chat_text(messages):
 class Engine:
     def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16,
                  pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0, debug_block=-1,
-                 yarn_mscale=None, reread=False, reread_suffix=2048, reread_dump=""):
+                 yarn_mscale=None, reread=False, reread_suffix=2048, reread_dump="",
+                 lex_last=False, reread_budget=30500):
         self.cards, self.tok, self.cfg = cards, tok, cfg
         self.max_context, self.max_new = max_context, max_new
         self.decode_topk = decode_topk
@@ -667,6 +668,8 @@ class Engine:
         self.reread = reread
         self.reread_suffix = reread_suffix
         self.reread_dump = reread_dump
+        self.lex_last = lex_last
+        self.reread_budget = reread_budget
         self.lock = threading.Lock()
 
     def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40,
@@ -751,7 +754,7 @@ class Engine:
                 prefix = self.tok.encode(header).ids
                 suffix = ids[-self.reread_suffix:]
                 # 预算 30000（32k 全注意力在 T4 上会 OOM，v45 的 29k 可跑）
-                max_blocks = max(1, (30500 - len(prefix) - len(suffix)) // G)
+                max_blocks = max(1, (self.reread_budget - len(prefix) - len(suffix)) // G)
                 # 层优先级已并入 _pass_sel（v61 多遍并集）；预算截断沿用 sel_list 顺序
                 # 稀疏词面通道：问题 token（末尾 80，稀有）与块 token 重叠 → 补进预算。
                 # v61：子问题的末尾 token 也并入词面集合。
@@ -780,12 +783,18 @@ class Engine:
                 _rest = [b for b in sel_list if b not in _lex_set]
                 sel = sorted(list(_lex_set) + _rest[:max(0, max_blocks - len(_lex_set))])
                 if _lex:
-                    print(f"[reread] lexical_blocks={len(_lex)} top={_lex[:8]}", flush=True)
+                    _lex_in_sel = [b for b in sel if b in _lex_set]
+                    print(f"[reread] lexical_blocks={len(_lex)} lex_in_sel={len(_lex_in_sel)} "
+                          f"top={_lex[:8]}", flush=True)
+                    if self.lex_last:
+                        # v65：词面命中的块放到重建 prompt 末尾（紧挨问题），提升 recency 权重
+                        sel = sorted([b for b in sel if b not in _lex_set]) + sorted(_lex_in_sel)
+                        print(f"[reread] lex_last=1 order_tail={sel[-8:]}", flush=True)
                 if self.debug_block >= 0:
                     nb_ = {b: sel_count.get(b, 0) for b in
                            (self.debug_block - 1, self.debug_block, self.debug_block + 1)}
                     print(f"[reread] union={len(sel_count)} kept={len(sel)} dbg_freq={nb_} "
-                          f"in_sel={self.debug_block in sel}", flush=True)
+                          f"in_sel={self.debug_block in sel} in_lex={self.debug_block in _lex_set}", flush=True)
                 blocks = []
                 for b in sel:
                     chunk_ids = ids[b * G:(b + 1) * G]
@@ -1004,6 +1013,10 @@ def main():
                     help="重读上下文保留的原 prompt 末尾 token 数（含问题）")
     ap.add_argument("--reread-dump", default="",
                     help="reread 每次请求把选中块+重建 prompt 文本写到该 JSON（needle-in-selection 指标用）")
+    ap.add_argument("--reread-budget", type=int, default=30500,
+                    help="第二遍重建 prompt 的总 token 预算（默认 30500）")
+    ap.add_argument("--lex-last", action="store_true",
+                    help="词面命中的块放到重建 prompt 末尾（紧挨 suffix/问题）")
     ap.add_argument("--final-only-retr", action="store_true",
                     help="prefill 只在 final chunk 做检索打分（needle 服务提速，PPL 服务勿用）")
     ap.add_argument("--rank", type=int, default=4)
@@ -1044,7 +1057,8 @@ def main():
                     ntk_scale=args.ntk_scale, rebase=args.rebase, yarn_factor=args.yarn_factor,
                     debug_block=args.debug_block, yarn_mscale=args.yarn_mscale,
                     reread=args.reread, reread_suffix=args.reread_suffix,
-                    reread_dump=args.reread_dump)
+                    reread_dump=args.reread_dump,
+                    lex_last=args.lex_last, reread_budget=args.reread_budget)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"[acn-v23] listening http://{args.host}:{args.port}/v1", flush=True)
     srv.serve_forever()
