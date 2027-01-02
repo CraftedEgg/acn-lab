@@ -1,5 +1,6 @@
 .venv/
-runs/
+runs/*
+!runs/longctx_compare/
 models/
 __pycache__/
 *.pyc
@@ -10,7 +11,8 @@ __pycache__/
 *.npy
 cards*/
 models/
-runs/
+runs/*
+!runs/longctx_compare/
 data/corpus_cache/
 export_cards_local.log
 
