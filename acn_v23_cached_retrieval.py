@@ -682,6 +682,11 @@ class Engine:
         max_new = min(max_new, max(1, self.max_context - n_prompt))
         with self.lock:
             t0 = time.time()
+            try:
+                if torch.cuda.is_available():
+                    torch.cuda.reset_peak_memory_stats()
+            except Exception:
+                pass
             if self.reread:
                 # 第一遍：长上下文检索（可用 YaRN 等），只为拿到 final_sel。
                 # v61：question/subqueries 给出时，每个子问题各跑一遍第一遍（问题段原位替换），选择取并集。
@@ -854,8 +859,16 @@ class Engine:
                                              yarn_factor=self.yarn_factor,
                                              debug_block=self.debug_block,
                                              yarn_mscale=self.yarn_mscale)
+            _peak = -1.0
+            try:
+                if torch.cuda.is_available():
+                    _peak = torch.cuda.max_memory_allocated() / 1024 ** 3
+            except Exception:
+                pass
             yield ("finish", {"finish_reason": finish, "prompt_tokens": n_prompt,
                               "completion_tokens": n_gen, "prefill_s": round(t_pre, 2),
+                              "decode_s": round(time.time() - t0 - t_pre, 2),
+                              "vram_peak_gib": round(_peak, 2),
                               "total_s": round(time.time() - t0, 2), "cfg": self.cfg})
 
 
@@ -922,6 +935,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": {"message": str(exc), "type": "server_error"}}, 500)
             return
         content = "".join(parts)
+        if info:
+            print("[metrics] method=acn pt=%s gen=%s prefill_s=%s decode_s=%s vram_peak_gib=%s"
+                  % (info.get("prompt_tokens"), info.get("completion_tokens"),
+                     info.get("prefill_s"), info.get("decode_s"), info.get("vram_peak_gib")),
+                  flush=True)
         usage = {"prompt_tokens": info["prompt_tokens"] if info else 0,
                  "completion_tokens": info["completion_tokens"] if info else 0}
         self._send_json({"id": cid, "object": "chat.completion", "created": created, "model": MODEL_NAME,

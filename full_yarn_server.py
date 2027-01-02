@@ -67,6 +67,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         messages = body.get("messages") or []
         max_new = int(body.get("max_tokens") or 48)
+        torch.cuda.reset_peak_memory_stats()
         t0 = time.time()
         text = TOK.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         ids = TOK(text, add_special_tokens=False).input_ids
@@ -77,6 +78,7 @@ class Handler(BaseHTTPRequestHandler):
             for st in range(0, len(ids), ARGS.chunk):
                 part = ids_t[:, st:st + ARGS.chunk]
                 logits, past = _fwd(part, past)
+            t_pre = time.time() - t0
             gen = []
             for step in range(max_new):
                 tid = int(logits[0].argmax())
@@ -88,12 +90,15 @@ class Handler(BaseHTTPRequestHandler):
                 logits, past = _fwd(torch.tensor([[tid]], device="cuda"), past)
         ans = TOK.decode(gen)
         t1 = time.time() - t0
+        _peak = torch.cuda.max_memory_allocated() / 1024 ** 3
         self._send({"id": "cmpl-" + uuid.uuid4().hex[:16], "object": "chat.completion",
                     "choices": [{"index": 0, "message": {"role": "assistant", "content": ans},
                                  "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": len(ids), "completion_tokens": len(gen)}})
         print("[full-yarn] pt=%d gen=%d sec=%.1f ans=%r" % (len(ids), len(gen), t1, ans[:40]),
               flush=True)
+        print("[metrics] method=full_yarn pt=%d gen=%d prefill_s=%.1f decode_s=%.1f vram_peak_gib=%.2f"
+              % (len(ids), len(gen), t_pre, t1 - t_pre, _peak), flush=True)
 
 
 def main():
