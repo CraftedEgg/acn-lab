@@ -654,7 +654,7 @@ def build_chat_text(messages):
 class Engine:
     def __init__(self, cards, tok, cfg, max_context=32768, max_new=64, decode_topk=16,
                  pos_scale=1.0, ntk_scale=1.0, rebase=False, yarn_factor=1.0, debug_block=-1,
-                 yarn_mscale=None, reread=False, reread_suffix=2048):
+                 yarn_mscale=None, reread=False, reread_suffix=2048, reread_dump=""):
         self.cards, self.tok, self.cfg = cards, tok, cfg
         self.max_context, self.max_new = max_context, max_new
         self.decode_topk = decode_topk
@@ -666,11 +666,13 @@ class Engine:
         self.yarn_mscale = yarn_mscale
         self.reread = reread
         self.reread_suffix = reread_suffix
+        self.reread_dump = reread_dump
         self.lock = threading.Lock()
 
     def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40,
-                 choices=None):
-        """choices: {name: [token_id, ...]}；给出时在 prefill 后立即 yield ("choice_probs", {name: logprob})。"""
+                 choices=None, question=None, subqueries=None):
+        """choices: {name: [token_id, ...]}；给出时在 prefill 后立即 yield ("choice_probs", {name: logprob})。
+        question/subqueries（v61）：reread 模式下用子问题分别跑第一遍检索、并集选择。"""
         ids = self.tok.encode(build_chat_text(messages)).ids
         limit = max(64, self.max_context - self.max_new)
         if len(ids) > limit:
@@ -681,15 +683,60 @@ class Engine:
         with self.lock:
             t0 = time.time()
             if self.reread:
-                # 第一遍：长上下文检索（可用 YaRN 等），只为拿到 final_sel
-                ids_t = torch.tensor(ids, dtype=torch.long)
-                _, state1 = prefill_v23(ids_t, self.cards, **self.cfg)
-                # 各层 final_sel 并集（按选中次数排序，超出 32k 预算截断）
+                # 第一遍：长上下文检索（可用 YaRN 等），只为拿到 final_sel。
+                # v61：question/subqueries 给出时，每个子问题各跑一遍第一遍（问题段原位替换），选择取并集。
+                def _pass_sel(ids_now):
+                    """单次第一遍 prefill：返回（层优先级排序的块列表, 块被几层选中计数）。"""
+                    _, st = prefill_v23(torch.tensor(ids_now, dtype=torch.long), self.cards, **self.cfg)
+                    nL = len(st) if isinstance(st, (list, tuple)) else 0
+                    order = ([0, nL - 1] + [l for l in range(nL) if l not in (0, nL - 1)]) if nL else []
+                    seen, lst, cnt = set(), [], {}
+                    for l in order:
+                        stl = st[l]
+                        if stl and stl.get("final_sel"):
+                            for b in stl["final_sel"]:
+                                if b not in seen:
+                                    seen.add(b)
+                                    lst.append(b)
+                                cnt[b] = cnt.get(b, 0) + 1
+                    del st
+                    try:
+                        torch.cuda.empty_cache()
+                    except Exception:
+                        pass
+                    return lst, cnt
+
+                sub_prompts = []
+                if subqueries and question:
+                    q_ids0 = self.tok.encode(question).ids
+                    pos = -1
+                    for pad in ("", "\n\n"):
+                        q_ids = self.tok.encode(pad + question).ids
+                        for i in range(len(ids) - len(q_ids), max(-1, len(ids) - len(q_ids) - 6000), -1):
+                            if ids[i:i + len(q_ids)] == q_ids:
+                                pos = i + (len(q_ids) - len(q_ids0))   # 跳过填充前缀
+                                break
+                        if pos >= 0:
+                            break
+                    if pos < 0:
+                        print("[reread] WARN subquery question not found in prompt tail; skip subs", flush=True)
+                    else:
+                        for sub in subqueries:
+                            s_ids = self.tok.encode(sub).ids
+                            sub_prompts.append(ids[:pos] + s_ids + ids[pos + len(q_ids0):])
+                        print(f"[reread] subsplit: {len(sub_prompts)} sub-passes at pos={pos}", flush=True)
+
                 sel_count = {}
-                for st1 in state1:
-                    if st1 and st1.get("final_sel"):
-                        for b in st1["final_sel"]:
-                            sel_count[b] = sel_count.get(b, 0) + 1
+                sel_list = []
+                n_pass = 0
+                for ids_pass in [ids] + sub_prompts:
+                    lst, cnt = _pass_sel(ids_pass)
+                    n_pass += 1
+                    for b in lst:
+                        if b not in sel_count:
+                            sel_list.append(b)
+                    for b, c in cnt.items():
+                        sel_count[b] = sel_count.get(b, 0) + c
                 G = self.cfg.get("cardG", 64)
                 specials = {151643, 151644, 151645}
                 sys_msg = messages[0] if (messages and messages[0].get("role") == "system") else \
@@ -700,22 +747,15 @@ class Engine:
                 suffix = ids[-self.reread_suffix:]
                 # 预算 30000（32k 全注意力在 T4 上会 OOM，v45 的 29k 可跑）
                 max_blocks = max(1, (30500 - len(prefix) - len(suffix)) // G)
-                # 层优先级：layer0（v44 证明含 d0.1/d0.9 needle）→ 最后一层（v47 证明 32k d0.1 的 51 在 l27）→ 中间层
-                nL = len(state1) if isinstance(state1, (list, tuple)) else 0
-                order = ([0, nL - 1] + [l for l in range(nL) if l not in (0, nL - 1)]) if nL else []
-                seen = set()
-                sel_list = []
-                for l in order:
-                    stl = state1[l]
-                    if stl and stl.get("final_sel"):
-                        for b in stl["final_sel"]:
-                            if b not in seen:
-                                seen.add(b)
-                                sel_list.append(b)
-                # 稀疏词面通道：问题 token（末尾 80，稀有）与块 token 重叠 → 补进预算
+                # 层优先级已并入 _pass_sel（v61 多遍并集）；预算截断沿用 sel_list 顺序
+                # 稀疏词面通道：问题 token（末尾 80，稀有）与块 token 重叠 → 补进预算。
+                # v61：子问题的末尾 token 也并入词面集合。
                 from collections import Counter as _C
                 _cnt = _C(ids)
-                _qtok = [t for t in ids[-80:] if t not in specials and _cnt[t] < 50]
+                _tails = list(ids[-80:])
+                for sp in sub_prompts:
+                    _tails.extend(sp[-80:])
+                _qtok = [t for t in _tails if t not in specials and _cnt[t] < 50]
                 _qset = set(_qtok)
                 _lex = []
                 _sc = []
@@ -736,11 +776,6 @@ class Engine:
                 sel = sorted(list(_lex_set) + _rest[:max(0, max_blocks - len(_lex_set))])
                 if _lex:
                     print(f"[reread] lexical_blocks={len(_lex)} top={_lex[:8]}", flush=True)
-                del state1
-                try:
-                    torch.cuda.empty_cache()
-                except Exception:
-                    pass
                 if self.debug_block >= 0:
                     nb_ = {b: sel_count.get(b, 0) for b in
                            (self.debug_block - 1, self.debug_block, self.debug_block + 1)}
@@ -753,7 +788,18 @@ class Engine:
                         continue          # 跳过含特殊 token 的块（系统头/末尾轮次），防 prompt 中间出现 im_end
                     blocks.extend(chunk_ids)
                 ids = prefix + blocks + suffix
-                print(f"[reread] sel_blocks={len(sel)} new_prompt={len(ids)}", flush=True)
+                print(f"[reread] sel_blocks={len(sel)} new_prompt={len(ids)} passes={n_pass}", flush=True)
+                if self.reread_dump:
+                    try:
+                        with open(self.reread_dump, "w", encoding="utf-8") as f:
+                            json.dump({"sel": sel, "prompt_len": len(ids),
+                                       "prompt_text": self.tok.decode(ids),
+                                       "n_first_pass": n_pass,
+                                       "question": question or "",
+                                       "subqueries": list(subqueries or [])},
+                                      f, ensure_ascii=False)
+                    except Exception as exc:
+                        print("[reread] dump failed:", exc, flush=True)
                 n_prompt = len(ids)
                 max_new = min(self.max_new if max_tokens is None else max(1, int(max_tokens)),
                               max(1, self.max_context - n_prompt))
@@ -861,7 +907,9 @@ class Handler(BaseHTTPRequestHandler):
         cprobs = None
         try:
             for kind, payload in ENGINE.generate(messages, max_tokens, temperature, top_p, top_k,
-                                                 choices=body.get("choices")):
+                                                 choices=body.get("choices"),
+                                                 question=body.get("question"),
+                                                 subqueries=body.get("subqueries")):
                 if kind == "text":
                     parts.append(payload)
                 elif kind == "choice_probs":
@@ -936,6 +984,8 @@ def main():
                     help="检索-重读：先长上下文检索拿 final_sel，再把选中块重建成 ≤32k 新上下文再答")
     ap.add_argument("--reread-suffix", type=int, default=2048,
                     help="重读上下文保留的原 prompt 末尾 token 数（含问题）")
+    ap.add_argument("--reread-dump", default="",
+                    help="reread 每次请求把选中块+重建 prompt 文本写到该 JSON（needle-in-selection 指标用）")
     ap.add_argument("--final-only-retr", action="store_true",
                     help="prefill 只在 final chunk 做检索打分（needle 服务提速，PPL 服务勿用）")
     ap.add_argument("--rank", type=int, default=4)
@@ -975,7 +1025,8 @@ def main():
                     decode_topk=args.decode_topk, pos_scale=args.pos_scale,
                     ntk_scale=args.ntk_scale, rebase=args.rebase, yarn_factor=args.yarn_factor,
                     debug_block=args.debug_block, yarn_mscale=args.yarn_mscale,
-                    reread=args.reread, reread_suffix=args.reread_suffix)
+                    reread=args.reread, reread_suffix=args.reread_suffix,
+                    reread_dump=args.reread_dump)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"[acn-v23] listening http://{args.host}:{args.port}/v1", flush=True)
     srv.serve_forever()
