@@ -668,7 +668,9 @@ class Engine:
         self.reread_suffix = reread_suffix
         self.lock = threading.Lock()
 
-    def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40):
+    def generate(self, messages, max_tokens=None, temperature=0.7, top_p=0.9, top_k=40,
+                 choices=None):
+        """choices: {name: [token_id, ...]}；给出时在 prefill 后立即 yield ("choice_probs", {name: logprob})。"""
         ids = self.tok.encode(build_chat_text(messages)).ids
         limit = max(64, self.max_context - self.max_new)
         if len(ids) > limit:
@@ -772,6 +774,13 @@ class Engine:
                 ids_t = torch.tensor(ids, dtype=torch.long)
                 logits, state = prefill_v23(ids_t, self.cards, **self.cfg)
                 t_pre = time.time() - t0
+            if choices:
+                _lp = torch.log_softmax(logits[0].float(), dim=-1)
+                _cp = {}
+                for _k, _v in choices.items():
+                    _ids = _v if isinstance(_v, (list, tuple)) else [_v]
+                    _cp[str(_k)] = float(torch.logsumexp(_lp[torch.tensor(_ids, dtype=torch.long)], -1).item())
+                yield ("choice_probs", _cp)
             n_gen, finish, pos = 0, "length", n_prompt
             for step in range(max_new):
                 tid = sample_token(logits[0], temperature, top_p, top_k)
@@ -849,10 +858,14 @@ class Handler(BaseHTTPRequestHandler):
         created = int(time.time())
         parts = []
         info = None
+        cprobs = None
         try:
-            for kind, payload in ENGINE.generate(messages, max_tokens, temperature, top_p, top_k):
+            for kind, payload in ENGINE.generate(messages, max_tokens, temperature, top_p, top_k,
+                                                 choices=body.get("choices")):
                 if kind == "text":
                     parts.append(payload)
+                elif kind == "choice_probs":
+                    cprobs = payload
                 else:
                     info = payload
         except Exception as exc:
@@ -866,7 +879,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json({"id": cid, "object": "chat.completion", "created": created, "model": MODEL_NAME,
                          "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
                                       "finish_reason": info["finish_reason"] if info else "stop"}],
-                         "usage": usage})
+                         "usage": usage, "choice_probs": cprobs})
 
 
 def ppl_eval(cards, ids, cfg, scored=512, device="cuda"):
